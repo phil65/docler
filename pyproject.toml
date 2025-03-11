@@ -51,6 +51,7 @@ litellm = ["litellm", "tokonomics"]
 streamlit = ["streamlit"]
 llama-index = ["llama-index"]
 llama-parse = ["llama-parse"]
+llmwhisperer-client = ["llmwhisperer-client"]
 smart-pdf = ["llmsherpa", "llama-index-readers-smart-pdf-loader"]
 all = [
     "marker-pdf",
@@ -62,6 +63,7 @@ all = [
     "llmling-agent[pydantic-ai]",
     # "llama-parse",
     "streamlit",
+    "llmwhisperer-client",
     "llmsherpa",
     "llama-index-readers-smart-pdf-loader",
 ]
