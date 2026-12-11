@@ -51,8 +51,10 @@ class TokenAwareChunker(TextChunker[TokenAwareChunkerConfig]):
 
         Args:
             model: Model ID to use for tokenization calculation
-            max_tokens_per_chunk: Maximum tokens per chunk
-            chunk_overlap_lines: Number of lines to overlap between chunks
+            max_tokens_per_chunk: Maximum tokens per chunk (a single longer line
+                becomes a chunk of its own)
+            chunk_overlap_lines: Number of lines to overlap between chunks (at most
+                half of the previous chunk)
         """
         super().__init__()
         self.model = model
@@ -81,18 +83,24 @@ class TokenAwareChunker(TextChunker[TokenAwareChunkerConfig]):
 
         # Process until we've gone through all lines
         while start_idx < len(lines):
-            # Start with a minimum chunk size of 100 lines or remaining lines
+            # Start with up to 100 lines, halved while they exceed the token limit
+            # (a single line over the limit still becomes a chunk of its own).
             end_idx = min(start_idx + 100, len(lines))
             current_chunk = "\n".join(lines[start_idx:end_idx])
             token_count = count_tokens(current_chunk, self.model)
-
-            # Keep adding lines until we reach the token limit or end of document
-            while end_idx < len(lines) and token_count < self.max_tokens_per_chunk - count_tokens(
-                lines[end_idx], self.model
-            ):
-                end_idx += 1
+            while token_count > self.max_tokens_per_chunk and end_idx - start_idx > 1:
+                end_idx = start_idx + (end_idx - start_idx) // 2
                 current_chunk = "\n".join(lines[start_idx:end_idx])
                 token_count = count_tokens(current_chunk, self.model)
+
+            # Keep adding lines while the chunk stays within the token limit
+            while end_idx < len(lines):
+                candidate = "\n".join(lines[start_idx : end_idx + 1])
+                candidate_count = count_tokens(candidate, self.model)
+                if candidate_count > self.max_tokens_per_chunk:
+                    break
+                end_idx += 1
+                current_chunk, token_count = candidate, candidate_count
 
             # Find images relevant to this chunk
             chunk_images = [
@@ -119,16 +127,12 @@ class TokenAwareChunker(TextChunker[TokenAwareChunkerConfig]):
             chunks.append(chunk)
             chunk_index += 1
 
-            # Move to next chunk with overlap
-            start_idx = end_idx - self.chunk_overlap_lines
-
-            # Avoid getting stuck on the same content
-            if start_idx <= chunks[-1].metadata["start_line"] - 1:
-                start_idx = chunks[-1].metadata["start_line"] + 50
-
-            # Stop if we've processed all lines
-            if start_idx >= len(lines):
+            # The chunk reached the end: an overlap-only chunk would just repeat it.
+            if end_idx >= len(lines):
                 break
+            # Move to the next chunk with overlap, at most half a chunk, so it advances.
+            overlap = min(self.chunk_overlap_lines, (end_idx - start_idx) // 2)
+            start_idx = end_idx - overlap
 
         return chunks
 
