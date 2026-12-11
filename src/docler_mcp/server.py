@@ -48,12 +48,15 @@ async def convert_to_markdown(
         languages: Used languages in the document, if known.
         page_range: 1-based page range, for example "1,4-7,9-10"
     """
+    converters: list[type[DocumentConverter]] = DocumentConverter.get_available_providers()
+    converter_cls = next((i for i in converters if provider == i.NAME), None)
+    if converter_cls is None:
+        available = ", ".join(sorted(i.NAME for i in converters)) or "none"
+        return f"Error: provider {provider!r} is not available here (available: {available})."
     try:
         target = UPath(target_folder).expanduser()
         source = UPath(source_path).expanduser()
         target.mkdir(parents=True, exist_ok=True)
-        converters: list[type[DocumentConverter]] = DocumentConverter.get_available_providers()
-        converter_cls = next(i for i in converters if provider == i.NAME)
         converter = converter_cls(languages=languages, page_range=page_range)
         # await ctx.info(f"Starting conversion for {source_path} using {provider!r}...")
         document = await converter.convert_file(source)

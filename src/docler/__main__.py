@@ -99,13 +99,22 @@ def mcp(
     transport: TransportType = typer.Option(  # noqa: B008
         TransportType.STDIO, help="Transport protocol to use"
     ),
-    host: str = typer.Option("0.0.0.0", help="Host to bind the server to"),
+    host: str = typer.Option(
+        "127.0.0.1",
+        help="Host to bind the server to (sse / streamable-http; the server has no auth)",
+    ),
     port: int = typer.Option(8000, help="Port to bind the server to"),
 ) -> None:
     """Start the MCP server."""
     try:
         # Lazy import to avoid unnecessary dependencies if not using MCP
+        from docler_api.settings import is_loopback
         from docler_mcp.server import mcp as mcp_server
+
+        if transport != TransportType.STDIO and not is_loopback(host):
+            # The tool reads and writes any path and uses the server's API keys.
+            msg = "MCP server on %r has no authentication: anyone who reaches it can use it"
+            logger.warning(msg, host)
 
         match transport:
             case TransportType.STDIO:
