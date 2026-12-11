@@ -2,7 +2,7 @@
 
 from typing import TYPE_CHECKING, Annotated, Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from schemez import ModelIdentifier  # noqa: TC002
 
 from docler_config.provider import ProviderConfig
@@ -85,7 +85,14 @@ class MarkdownChunkerConfig(BaseChunkerConfig):
     """Maximum characters per chunk."""
 
     chunk_overlap: int = Field(default=200, ge=0)
-    """Number of characters to overlap between chunks."""
+    """Number of characters to overlap between chunks (less than max_chunk_size)."""
+
+    @model_validator(mode="after")
+    def _check_overlap(self) -> MarkdownChunkerConfig:
+        if self.chunk_overlap >= self.max_chunk_size:
+            msg = f"chunk_overlap ({self.chunk_overlap}) must be smaller than max_chunk_size"
+            raise ValueError(msg)
+        return self
 
     def get_provider(self) -> MarkdownChunker:
         """Get the chunker instance."""

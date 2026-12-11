@@ -14,6 +14,10 @@ if TYPE_CHECKING:
     from docler.markdown import Document, Image
 
 
+def _join(header: str, content: str) -> str:
+    return "\n\n".join(part for part in (header, content) if part)
+
+
 class MarkdownChunker(TextChunker[MarkdownChunkerConfig]):
     """Header-based markdown chunker with fallback to size-based chunks."""
 
@@ -33,7 +37,13 @@ class MarkdownChunker(TextChunker[MarkdownChunkerConfig]):
             min_chunk_size: Minimum characters per chunk
             max_chunk_size: Maximum characters per chunk
             chunk_overlap: Character overlap between chunks
+
+        Raises:
+            ValueError: If chunk_overlap isn't smaller than max_chunk_size.
         """
+        if chunk_overlap >= max_chunk_size:
+            msg = f"chunk_overlap ({chunk_overlap}) must be smaller than max_chunk_size"
+            raise ValueError(msg)
         self.min_chunk_size = min_chunk_size
         self.max_chunk_size = max_chunk_size
         self.chunk_overlap = chunk_overlap
@@ -68,7 +78,7 @@ class MarkdownChunker(TextChunker[MarkdownChunkerConfig]):
                     source_doc_id=doc.source_path or "",
                     chunk_index=chunk_idx,
                     images=images,
-                    metadata=extra_metadata or {},
+                    metadata=dict(extra_metadata or {}),
                 )
                 chunks.append(chunk)
                 chunk_idx += 1
@@ -80,22 +90,22 @@ class MarkdownChunker(TextChunker[MarkdownChunkerConfig]):
             if len(content) > self.max_chunk_size:
                 for sub_content, images in self._fallback_split(content, doc.images):
                     chunk = TextChunk(
-                        content=f"{header}\n\n{sub_content}",
+                        content=_join(header, sub_content),
                         source_doc_id=doc.source_path or "",
                         chunk_index=chunk_idx,
                         images=images,
-                        metadata=meta,
+                        metadata=dict(meta),
                     )
                     chunks.append(chunk)
                     chunk_idx += 1
             else:
                 content, images = assign_images(content, doc.images)
                 chunk = TextChunk(
-                    content=f"{header}\n\n{content}",
+                    content=_join(header, content),
                     source_doc_id=doc.source_path or "",
                     chunk_index=chunk_idx,
                     images=images,
-                    metadata=meta,
+                    metadata=dict(meta),
                 )
                 chunks.append(chunk)
                 chunk_idx += 1

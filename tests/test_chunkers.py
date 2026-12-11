@@ -158,5 +158,48 @@ async def test_chunk_returns_chunked_document(markdown_with_images: Document):
     assert chunked.chunks[0].images
 
 
+def test_overlap_not_smaller_than_chunk_size_is_rejected():
+    # The size-based split advanced by max_chunk_size - chunk_overlap: 0 looped forever.
+    from pydantic import ValidationError
+
+    from docler_config.chunker_configs import MarkdownChunkerConfig
+
+    with pytest.raises(ValidationError, match="chunk_overlap"):
+        MarkdownChunkerConfig(max_chunk_size=200)  # default overlap: 200
+    with pytest.raises(ValueError, match="chunk_overlap"):
+        MarkdownChunker(max_chunk_size=50, chunk_overlap=50)
+
+
+async def test_consecutive_headers_keep_the_outer_header():
+    doc = Document(content="# Title\n## Intro\ntext", source_path="x.md")
+    chunks = await MarkdownChunker().split(doc)
+    assert [c.metadata["header"] for c in chunks] == ["Title", "Intro"]
+    assert chunks[0].content == "Title"
+    assert chunks[1].content == "Intro\n\ntext"
+
+
+async def test_hash_lines_in_code_fences_are_not_headers():
+    content = "# Setup\n```bash\n# install it\npip install x\n```\n~~~\n# not a header\n~~~\n"
+    chunks = await MarkdownChunker().split(Document(content=content, source_path="x.md"))
+    assert len(chunks) == 1
+    assert "# install it\npip install x\n```" in chunks[0].content
+    assert "# not a header" in chunks[0].content
+
+
+async def test_text_before_the_first_header_has_no_blank_prefix():
+    chunks = await MarkdownChunker().split(Document(content="intro\n# A\nbody", source_path="x"))
+    assert chunks[0].content == "intro"
+
+
+async def test_chunks_do_not_share_metadata():
+    extra = {"k": 1}
+    doc = Document(content="a" * 3000, source_path="x.md")
+    chunks = await MarkdownChunker(max_chunk_size=1000).split(doc, extra)
+    assert len(chunks) > 1
+    chunks[0].metadata["only_first"] = True
+    assert "only_first" not in chunks[1].metadata
+    assert extra == {"k": 1}
+
+
 if __name__ == "__main__":
     pytest.main(["-vv", __file__])

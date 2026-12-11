@@ -29,8 +29,18 @@ def assign_images(content: str, all_images: list[Image]) -> tuple[str, list[Imag
     return content, chunk_images
 
 
+def _fence_marker(line: str) -> str | None:
+    """The fence (like "```" or "~~~~") a code fence line opens or closes with, else None."""
+    if match := re.match(r"^ {0,3}(`{3,}|~{3,})", line):
+        return match.group(1)
+    return None
+
+
 def split_by_headers(text: str) -> Iterator[tuple[str, str, int]]:
     """Split text by markdown headers.
+
+    Lines starting with `#` inside fenced code blocks are not headers. A header directly
+    followed by another one gets a section with empty content.
 
     Returns:
         Iterator of (header, content, level) tuples
@@ -40,11 +50,17 @@ def split_by_headers(text: str) -> Iterator[tuple[str, str, int]]:
     current_header = ""
     current_level = 0
     current_content: list[str] = []
+    fence: str | None = None  # the marker of the open code fence
 
     for line in text.splitlines():
-        if match := re.match(header_pattern, line):
+        if marker := _fence_marker(line):
+            if fence is None:
+                fence = marker
+            elif marker[0] == fence[0] and len(marker) >= len(fence):
+                fence = None
+        if fence is None and (match := re.match(header_pattern, line)):
             # Yield previous section if exists
-            if current_content:
+            if current_content or current_header:
                 yield current_header, "\n".join(current_content), current_level
                 current_content = []
 
@@ -52,5 +68,5 @@ def split_by_headers(text: str) -> Iterator[tuple[str, str, int]]:
             current_header = match.group(2)
         else:
             current_content.append(line)
-    if current_content:
+    if current_content or current_header:
         yield current_header, "\n".join(current_content), current_level
