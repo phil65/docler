@@ -1,6 +1,7 @@
 """Base classes for text chunking implementations."""
 
 from abc import ABC, abstractmethod
+import json
 from typing import TYPE_CHECKING, Any, overload
 
 from pydantic import BaseModel
@@ -102,7 +103,10 @@ class TextChunker[TConfig: BaseModel](BaseProvider[TConfig], ABC):
         """Add chunk boundary comments to document content.
 
         This method enriches the document content with chunk boundary
-        comments that mark where each chunk begins.
+        comments that mark where each chunk begins. With line positions
+        (`start_line` metadata on every chunk) each boundary goes before the chunk's
+        first line; otherwise only the first chunk's boundary is added, at the top.
+        Metadata values that aren't JSON serializable are left out of the comments.
 
         Args:
             doc: Original document
@@ -111,111 +115,43 @@ class TextChunker[TConfig: BaseModel](BaseProvider[TConfig], ABC):
         Returns:
             Document with chunk boundary comments inserted
         """
-        # Use line numbers from chunks if available, otherwise use character offsets
+        if not chunks:
+            return doc
         lines = doc.content.splitlines()
-        content_with_boundaries = []
-
-        # Sort chunks by start position if available
-        sorted_chunks = sorted(chunks, key=lambda c: c.metadata.get("start_line", c.chunk_index))
-
-        for i, chunk in enumerate(sorted_chunks):
-            metadata = chunk.metadata or {}
-            start_line = metadata.get("start_line")
-            end_line = metadata.get("end_line")
-
-            # If this is the first chunk or we don't have line numbers,
-            # add the boundary at the beginning of the content
-            if i == 0 and start_line is None:
-                boundary = create_chunk_boundary(
-                    chunk_id=chunk.chunk_index,
-                    keywords=metadata.get("keywords"),
-                    extra_data=metadata,
-                )
-                content_with_boundaries.append(boundary)
-                content_with_boundaries.append(doc.content)
-                break
-
-            # Add the boundary before the chunk
-            # If we have line numbers, add the boundary before that line
-            if start_line is not None and end_line is not None:
-                # Adjust line numbers to be 0-based for array indexing
-                start_idx = max(0, start_line - 1)
-
-                if i == 0:
-                    # Handle first chunk
-                    boundary = create_chunk_boundary(
-                        chunk_id=chunk.chunk_index,
-                        keywords=metadata.get("keywords"),
-                        extra_data={
-                            k: v
-                            for k, v in metadata.items()
-                            if k not in {"start_line", "end_line", "keywords", "token_count"}
-                        },
-                    )
-
-                    # Add content before first chunk
-                    content_with_boundaries.extend(lines[:start_idx])
-                    # Add boundary
-                    content_with_boundaries.append(boundary)
-                    # Add content of first chunk
-                    if i == len(sorted_chunks) - 1:
-                        # If this is the only chunk, add all remaining content
-                        content_with_boundaries.extend(lines[start_idx:])
-                else:
-                    # Handle middle chunks
-                    boundary = create_chunk_boundary(
-                        chunk_id=chunk.chunk_index,
-                        keywords=metadata.get("keywords"),
-                        extra_data={
-                            k: v
-                            for k, v in metadata.items()
-                            if k not in {"start_line", "end_line", "keywords", "token_count"}
-                        },
-                    )
-
-                    # Add boundary
-                    content_with_boundaries.append(boundary)
-
-                    # Add content until end of chunk or next chunk
-                    if i == len(sorted_chunks) - 1:
-                        # If this is the last chunk, add all remaining content
-                        content_with_boundaries.extend(lines[start_idx:])
-                    else:
-                        next_start = sorted_chunks[i + 1].metadata.get("start_line", len(lines) + 1)
-                        next_start_idx = max(0, next_start - 1)
-                        content_with_boundaries.extend(lines[start_idx:next_start_idx])
-
-        # If we processed the chunks line by line, join them back
-        if content_with_boundaries:
-            return Document(
-                content="\n".join(content_with_boundaries),
-                images=doc.images,
-                title=doc.title,
-                source_path=doc.source_path,
-                mime_type=doc.mime_type,
-                metadata=doc.metadata,
-            )
-
-        # Fallback to simple boundary placement
-        boundaries = []
-        for chunk in chunks:
-            boundary = create_chunk_boundary(
-                chunk_id=chunk.chunk_index,
-                keywords=chunk.metadata.get("keywords"),
-                extra_data=chunk.metadata,
-            )
-            boundaries.append(boundary)
-
-        boundary_content = f"\n\n{boundaries[0]}\n\n{doc.content}"
-        for boundary in boundaries[1:]:
-            # Just append at the end as a reference
-            boundary_content += f"\n\n{boundary}\n\n"
-
+        if all(isinstance(c.metadata.get("start_line"), int) for c in chunks):
+            ordered = sorted(chunks, key=lambda c: c.metadata["start_line"])
+            starts = [max(0, c.metadata["start_line"] - 1) for c in ordered]
+            content = lines[: starts[0]]
+            for i, chunk in enumerate(ordered):
+                content.append(_boundary(chunk))
+                end = starts[i + 1] if i + 1 < len(starts) else len(lines)
+                content.extend(lines[starts[i] : end])
+            new_content = "\n".join(content)
+        else:
+            new_content = f"{_boundary(chunks[0])}\n{doc.content}"
         return Document(
-            content=boundary_content,
+            content=new_content,
             images=doc.images,
             title=doc.title,
             source_path=doc.source_path,
             mime_type=doc.mime_type,
             metadata=doc.metadata,
         )
+
+
+_POSITION_KEYS = frozenset({"start_line", "end_line", "line_range", "keywords", "token_count"})
+
+
+def _boundary(chunk: TextChunk) -> str:
+    """The boundary comment of a chunk, with its JSON-serializable metadata."""
+    extra: dict[str, Any] = {}
+    for key, value in chunk.metadata.items():
+        if key in _POSITION_KEYS:
+            continue
+        try:
+            json.dumps(value)
+        except TypeError, ValueError:
+            continue
+        extra[key] = value
+    keywords = chunk.metadata.get("keywords")
+    return create_chunk_boundary(chunk_id=chunk.chunk_index, keywords=keywords, extra_data=extra)
