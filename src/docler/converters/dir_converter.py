@@ -154,7 +154,7 @@ class DirectoryConverter:
         supported_files: list[tuple[str, upath.UPath]] = []
         for file_path in files:
             mime_type, _ = mimetypes.guess_type(str(file_path))
-            if mime_type in self.converter.SUPPORTED_MIME_TYPES:
+            if mime_type and self.converter.supports_mime_type(mime_type):
                 rel_path = str(file_path.relative_to(base_dir))
                 supported_files.append((rel_path, file_path))
 

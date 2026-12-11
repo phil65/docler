@@ -76,3 +76,16 @@ async def test_convert_files_concurrency_is_bounded(tmp_path: Path):
     docs = await converter.convert_files(sorted(tmp_path.iterdir()))
     assert len(docs) == 30  # noqa: PLR2004
     assert converter.max_running <= converter.MAX_CONCURRENCY
+
+
+async def test_aggregated_converter_converts_a_directory(tmp_path: Path):
+    # Files were picked by the class's SUPPORTED_MIME_TYPES, which is empty for the
+    # AggregatedConverter (its types come from its registry): nothing was converted.
+    from docler.converters.aggregated_converter import AggregatedConverter
+    from docler.converters.registry import ConverterRegistry
+
+    registry = ConverterRegistry()
+    registry.register(TextConverter())
+    _make_files(tmp_path, ["a", "b"])
+    results = await AggregatedConverter(registry=registry).convert_directory(tmp_path)
+    assert {k: d.content for k, d in results.items()} == {"f0.txt": "a", "f1.txt": "b"}
