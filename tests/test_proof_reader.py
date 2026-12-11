@@ -69,3 +69,27 @@ def test_chunk_that_is_not_in_the_document_raises():
     chunk = TextChunk(content="rewritten", source_doc_id="x", chunk_index=0)
     with pytest.raises(ValueError, match="line positions"):
         chunk_line_spans("original\ntext", [chunk])
+
+
+# pdfminer (markitdown) separates PDF pages with a form feed, which str.splitlines (used
+# by the chunkers) takes as a line break.
+FORM_FEED_DOC = "page one a\npage one b\x0cpage two a\npage two b\r\npage two c\n"
+
+
+@pytest.mark.parametrize(
+    "chunker",
+    [
+        pytest.param(None, id="whole-document"),
+        pytest.param(
+            MarkdownChunkerConfig(min_chunk_size=1, max_chunk_size=25, chunk_overlap=0),
+            id="markdown",
+        ),
+    ],
+)
+async def test_line_breaks_other_than_newline_survive(
+    llm_calls: list[str], chunker: MarkdownChunkerConfig | None
+):
+    reader = LLMProofReader(chunker=chunker, include_diffs=False)
+    result = await reader.process(Document(content=FORM_FEED_DOC, source_path="x.md"))
+    # Only the corrected text changes: the form feed, CRLF and final newline stay.
+    assert result.content == FORM_FEED_DOC.upper()

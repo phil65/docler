@@ -44,6 +44,9 @@ class LineCorrection(Schema):
 def apply_corrections(text: str, corrections: list[LineCorrection]) -> tuple[str, set[int]]:
     """Apply corrections to the original text.
 
+    Lines are numbered like `str.splitlines` (as the chunkers do); each line keeps its own
+    line break (newline, CRLF, form feed, ...), so only corrected lines change.
+
     Args:
         text: Original text to apply corrections to
         corrections: List of line corrections
@@ -51,16 +54,18 @@ def apply_corrections(text: str, corrections: list[LineCorrection]) -> tuple[str
     Returns:
         Tuple containing (corrected text, set of corrected line indices)
     """
-    lines = text.splitlines()
+    lines = text.splitlines(keepends=True)
     corrections.sort(key=lambda c: c.line_number, reverse=True)
     corrected_lines = set()
     for correction in corrections:
         line_idx = correction.line_number - 1
         if 0 <= line_idx < len(lines) and line_idx not in corrected_lines:
-            lines[line_idx] = correction.corrected
+            line = lines[line_idx]
+            ending = line[len(line.splitlines()[0]) :]  # keepends: never an empty line
+            lines[line_idx] = correction.corrected + ending
             corrected_lines.add(line_idx)
 
-    return "\n".join(lines), corrected_lines
+    return "".join(lines), corrected_lines
 
 
 def chunk_line_spans(content: str, chunks: list[TextChunk]) -> list[tuple[int, int]]:
@@ -73,6 +78,9 @@ def chunk_line_spans(content: str, chunks: list[TextChunk]) -> list[tuple[int, i
     Raises:
         ValueError: If a chunk's lines can't be located in the document.
     """
+    # Line numbers are those of str.splitlines (as in the chunkers), which also breaks at
+    # form feeds, "\r", "\u2028", ...; chunkers rejoin split lines with "\n".
+    content = "\n".join(content.splitlines())
     spans: list[tuple[int, int]] = []
     cursor = 0
     for chunk in chunks:
