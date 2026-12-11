@@ -173,7 +173,8 @@ async def get_pdf_metadata(file: UploadFile, pdf_password: str | None = None) ->
         raise HTTPException(status_code=400, detail="Only PDF files are supported")
     try:
         content = await file.read()
-        metadata = get_pdf_info(content, pdf_password)
+        # pypdf reads every page: keep it off the event loop (it serves all requests).
+        metadata = await anyenv.run_in_thread(get_pdf_info, content, pdf_password)
     except ValueError as e:
         if "Incorrect password" in str(e):
             raise HTTPException(status_code=401, detail="Incorrect PDF password") from e
