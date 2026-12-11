@@ -124,6 +124,18 @@ async def test_convert_images_none_keeps_ids_without_data(
     assert "img-0.png" in body["document"]["content"]
 
 
+async def test_chunker_overlap_not_below_size_is_rejected_before_converting(
+    client: httpx2.AsyncClient, sent: list[Any]
+):
+    # Such a markdown chunker config used to hang the server in an endless loop.
+    chunker = json.dumps({"type": "markdown", "max_chunk_size": 100})  # default overlap: 200
+    data = {"converter": UPSTAGE, "chunker": chunker}
+    response = await client.post("/v1/convert", files=_files(), data=data, headers=AUTH)
+    assert response.status_code == 400  # noqa: PLR2004
+    assert "chunk_overlap" in response.json()["detail"]
+    assert sent == []
+
+
 async def test_convert_rejects_unknown_images_mode(client: httpx2.AsyncClient, sent: list[Any]):
     data = {"converter": UPSTAGE, "images": "files"}
     response = await client.post("/v1/convert", files=_files(), data=data, headers=AUTH)
