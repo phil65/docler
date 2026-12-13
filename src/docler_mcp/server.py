@@ -21,7 +21,7 @@ ConverterShorthand = Literal[
 ]
 
 
-mcp = FastMCP("phil65")
+mcp = FastMCP("docler")
 
 
 @mcp.tool(
