@@ -351,3 +351,5 @@ MIT License - see [LICENSE](https://github.com/phil65/docler/blob/main/LICENSE) 
 ---
 
 **Coming Soon**: FastAPI demo with bring-your-own-keys on https://contexter.net
+
+<!-- mcp-name: io.github.phil65/docler -->
