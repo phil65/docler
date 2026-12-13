@@ -93,7 +93,7 @@ streamlit = [
   "streamlit",
   "streambricks",
 ]
-token-chunking = ["tokonomics"]
+token-chunking = ["tiktoken"]
 
 [dependency-groups]
 dev = [
@@ -106,6 +106,7 @@ dev = [
   # Only add below (Copier)
   "pytest-docker>=3.2.1",
   "syrupy>=4.9.1",
+  "tiktoken",  # Tests of the token-chunking extra
 ]
 benchmark = ["pyinstrument"]
 docs = [

@@ -1,10 +1,12 @@
-"""Tests for the token-aware chunker, with a word count as the tokenizer."""
+"""Tests for the token-aware chunker (with a word count as the tokenizer) and its counting."""
 
 import itertools
 
 import pytest
+import tiktoken
 
 from docler.chunkers.token_chunker import TokenAwareChunker, chunker as token_chunker_module
+from docler.chunkers.token_chunker.chunker import count_tokens
 from docler.markdown import Document
 
 
@@ -49,3 +51,21 @@ async def test_overlap_larger_than_a_chunk_skips_no_lines():
     covered = {line for start, end in spans for line in range(start, end + 1)}
     assert covered == set(range(1, 61))
     assert len(spans) < 60  # noqa: PLR2004
+
+
+def test_tokens_are_counted_for_the_model_in_a_full_identifier():
+    text = "Tokens of näive, unusual wörds 🎉"
+    expected = len(tiktoken.encoding_for_model("gpt-4o").encode(text))
+    for name in ("gpt-4o", "openai:gpt-4o", "openrouter/openai/gpt-4o"):
+        assert count_tokens(text, name) == expected
+
+
+def test_tokens_of_a_model_tiktoken_does_not_know_are_estimated():
+    text = "Hello world"
+    assert count_tokens(text, "anthropic:claude-opus-5-5") == count_tokens(text, "gpt-4") > 0
+
+
+def test_a_special_token_in_the_text_is_counted_as_text():
+    # tiktoken raises for these by default, which failed the whole document.
+    text = "before <|endoftext|> after"
+    assert count_tokens(text, "gpt-4") > count_tokens("before  after", "gpt-4")

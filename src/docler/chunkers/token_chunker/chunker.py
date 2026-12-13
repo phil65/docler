@@ -1,5 +1,6 @@
 """Token-aware text chunking implementation."""
 
+import functools
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from docler.chunkers.base import TextChunker
@@ -9,34 +10,47 @@ from docler_config.chunker_configs import TokenAwareChunkerConfig
 
 
 if TYPE_CHECKING:
+    import tiktoken
+
     from docler.markdown import Document
 
 
 logger = get_logger(__name__)
 
 
+FALLBACK_ENCODING = "cl100k_base"
+"""For models tiktoken doesn't know (other providers' models): an estimate."""
+
+
+@functools.cache
+def _encoding(model_name: str) -> tiktoken.Encoding:
+    import tiktoken
+
+    # Only the model's name of a full identifier ("openai/gpt-4", "openai:gpt-4")
+    name = model_name.rsplit("/", maxsplit=1)[-1].rsplit(":", maxsplit=1)[-1]
+    try:
+        return tiktoken.encoding_for_model(name)
+    except KeyError:
+        return tiktoken.get_encoding(FALLBACK_ENCODING)
+
+
 def count_tokens(text: str, model_name: str) -> int:
-    """Count tokens in text using tokonomics.
+    """Count tokens in text using tiktoken.
 
     Args:
-        text: Text to count tokens for
+        text: Text to count tokens for (names of special tokens in it are plain text)
         model_name: Name of the model to use for tokenization calculation
 
     Returns:
         Number of tokens in the text
     """
-    from tokonomics import count_tokens
-
-    # Extract model name from full model identifier (e.g., "openai/gpt-4" -> "gpt-4")
-    model_name = model_name.rsplit("/", maxsplit=1)[-1] if "/" in model_name else model_name
-    model_name = model_name.split(":")[-1] if ":" in model_name else model_name
-    return count_tokens(text, model=model_name)
+    return len(_encoding(model_name).encode(text, disallowed_special=()))
 
 
 class TokenAwareChunker(TextChunker[TokenAwareChunkerConfig]):
     """Chunker that splits text based on token counts rather than character lengths."""
 
-    REQUIRED_PACKAGES: ClassVar = {"tokonomics"}
+    REQUIRED_PACKAGES: ClassVar = {"tiktoken"}
     NAME = "token-aware"
     Config = TokenAwareChunkerConfig
 
