@@ -3,7 +3,7 @@
   "name": "io.github.phil65/docler",
   "title": "docler",
   "description": "Convert PDFs, images and office documents to Markdown with many OCR and document AI services.",
-  "version": "2.5.4",
+  "version": "2.5.5",
   "websiteUrl": "https://phil65.github.io/docler/",
   "repository": {
     "url": "https://github.com/phil65/docler",
@@ -14,7 +14,7 @@
       "registryType": "pypi",
       "registryBaseUrl": "https://pypi.org",
       "identifier": "docler",
-      "version": "2.5.4",
+      "version": "2.5.5",
       "runtimeHint": "uvx",
       "runtimeArguments": [
         {
