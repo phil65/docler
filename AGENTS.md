@@ -35,7 +35,7 @@ One wheel, five top-level packages (`[tool.uv.build-backend] module-name`):
     (`DocumentProcessor`; `LLMProofReader`).
   - `models.py` (`ChunkedDocument`, `PageMetadata`, ...), `common_types.py`,
     `pdf_utils.py` (pypdf: page ranges, metadata, decryption), `utils.py`, `diffs.py`.
-  - `__main__.py`: Typer CLI `docler` (`api`, `mcp`, `ocr_ui`, `chunk_ui`).
+  - `__main__.py`: Typer CLI `docler` (`api`, `mcp`).
 - `src/docler_config/`: pydantic-settings configs mirroring each provider
   (`ProviderConfig` base in `provider.py`; `converter_configs.py`, `chunker_configs.py`,
   `annotator_configs.py`, `processor_configs.py`). Each config has a `type` discriminator
@@ -47,7 +47,6 @@ One wheel, five top-level packages (`[tool.uv.build-backend] module-name`):
   is read; `settings.py` the `DOCLER_API_*` env vars). Configs are passed as JSON strings
   in multipart form fields.
 - `src/docler_mcp/server.py`: FastMCP server (`convert_to_markdown` tool).
-- `src/docler_streamlit/`: Streamlit apps `ocr_app.py`, `chunk_app.py`.
 
 ## Where to look
 

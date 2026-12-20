@@ -89,10 +89,6 @@ mistralai = ["mistralai>=3"]
 olmocr = ["olmocr; python_version < '3.15'", "accelerate; python_version < '3.15'"]
 openai = ["openai"]
 server = ["uvicorn", "fastapi"]
-streamlit = [
-  "streamlit",
-  "streambricks",
-]
 token-chunking = ["tiktoken"]
 
 [dependency-groups]
@@ -339,8 +335,6 @@ allowed-unresolved-imports = [
   "marker.**",
   "markitdown.**",
   "numpy.**",
-  "streambricks.**",
-  "streamlit.**",
 ]
 
 [tool.ty.rules]
@@ -372,7 +366,6 @@ torchvision = [{ index = "pytorch-cpu", marker = "sys_platform != 'darwin'" }]
 module-name = [
   "docler",
   "docler_config",
-  "docler_streamlit",
   "docler_api",
   "docler_mcp",
 ]

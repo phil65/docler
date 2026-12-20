@@ -49,7 +49,7 @@ pip install "docler[marker]"      # Marker, in a separate environment (see below
 ```
 
 Further extras: `azure`, `llama-parse`, `docling`, `markitdown`, `openai`, `diffs`,
-`server` (FastAPI), `mcp`, `streamlit`, `token-chunking`, `olmocr`. Local backends such as
+`server` (FastAPI), `mcp`, `token-chunking`, `olmocr`. Local backends such as
 Docling, Marker and MarkItDown run on Python 3.14 (not yet on 3.15, where some of their
 dependencies have no wheels).
 
@@ -278,8 +278,6 @@ converter = MistralConfig(languages=["en"]).get_provider()
 ```bash
 docler api --port 8000                  # FastAPI server on 127.0.0.1 (extra: server)
 docler mcp --transport stdio            # MCP server with a convert_to_markdown tool (extra: mcp)
-docler ocr_ui                           # Streamlit OCR UI (extra: streamlit)
-docler chunk_ui                         # Streamlit chunking UI
 ```
 
 See [`src/docler_api/README.md`](https://github.com/phil65/docler/blob/main/src/docler_api/README.md) for the API endpoints
