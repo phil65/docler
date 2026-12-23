@@ -101,6 +101,7 @@ dev = [
   "pytest-cov",
   # Only add below (Copier)
   "pytest-docker>=3.2.1",
+  "pytest-xdist",  # CI runs the tests in parallel (-n auto)
   "syrupy>=4.9.1",
   "tiktoken",  # Tests of the token-chunking extra
 ]
@@ -111,10 +112,8 @@ docs = [
   # Only add below (Copier)
 ]
 lint = [
-  # Pinned on purpose: CI, pre-commit and editors all run exactly these versions.
-  # Bump them here (template) and roll out via `copier update`.
-  "ruff==0.17.6",
-  "ty==0.0.110",
+  "ruff",
+  "ty",
   # Only add below (Copier)
 ]
 

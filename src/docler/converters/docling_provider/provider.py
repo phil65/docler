@@ -1,7 +1,7 @@
 """Document converter using Docling's PDF processing."""
 
 from io import BytesIO
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from docler.converters.base import ConverterResult, DocumentConverter
 from docler.converters.docling_provider.utils import (
@@ -72,7 +72,7 @@ def export_docling_document(
             marker = marker.lstrip()
         page_md = document.export_to_markdown(
             page_no=page_no,
-            image_mode=image_mode,
+            image_mode=cast("Any", image_mode),
             delim=delim,
             indent=indent,
             text_width=text_width,
