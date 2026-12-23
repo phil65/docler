@@ -186,7 +186,7 @@ class DoclingConverter(DocumentConverter[DoclingConverterConfig]):
         fmt_opts: dict[InputFormat, FormatOption] = {
             InputFormat.PDF: PdfFormatOption(pipeline_options=pipeline_options)
         }
-        self.converter = DoclingDocumentConverter(format_options=fmt_opts)  # pyright: ignore[reportArgumentType]
+        self.converter = DoclingDocumentConverter(format_options=fmt_opts)
 
     def _convert_sync(self, data: BytesIO, mime_type: MimeType) -> ConverterResult:
         """Convert a PDF file using Docling.

@@ -31,4 +31,4 @@ class TextChunk:
             start_line = self.metadata.get("start_line", 1)
 
         lines = self.content.splitlines()
-        return "\n".join(f"{start_line + i:5d} | {line}" for i, line in enumerate(lines))  # pyright: ignore
+        return "\n".join(f"{start_line + i:5d} | {line}" for i, line in enumerate(lines))
