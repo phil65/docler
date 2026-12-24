@@ -299,7 +299,7 @@ class AzureConfig(BaseConverterConfig):
     """Pre-trained model to use."""
 
     additional_features: set[AzureFeatureFlag] = Field(default_factory=set)
-    """Optional add-on capabilities like BARCODES, FORMULAS, OCR_HIGH_RESOLUTION etc."""
+    """Optional add-on capabilities like "barcodes", "formulas", "ocrHighResolution" etc."""
 
     model_config = SettingsConfigDict(env_prefix="AZURE_DOC_INTELLIGENCE_")
 
