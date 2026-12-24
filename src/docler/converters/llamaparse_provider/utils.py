@@ -1,4 +1,3 @@
-import base64
 from typing import Any
 
 import httpx2
@@ -29,7 +28,6 @@ def process_response(result: list[Any], api_key: str) -> tuple[list[str], list[I
                 asset_url = f"{DEFAULT_BASE_URL}/api/parsing/job/{job_id}/result/image/{asset_name}"
                 response = client.get(asset_url)
                 response.raise_for_status()
-                img_data = base64.b64encode(response.content).decode("utf-8")
                 img_type = "png"
                 if "." in asset_name:
                     extension = asset_name.split(".")[-1].lower()
@@ -37,6 +35,6 @@ def process_response(result: list[Any], api_key: str) -> tuple[list[str], list[I
                         img_type = extension
                 filename = f"{id_}.{img_type}"
                 mime = f"image/{img_type}"
-                image = Image(id=id_, content=img_data, mime_type=mime, filename=filename)
+                image = Image(id=id_, content=response.content, mime_type=mime, filename=filename)
                 images.append(image)
     return content_parts, images
