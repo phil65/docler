@@ -19,7 +19,7 @@ TESSERACT_CODES: dict[SupportedLanguage, str] = {
     "de": "deu",
     "fr": "fra",
     "es": "spa",
-    "zh": "chi",
+    "zh": "chi_sim",
 }
 
 MAC_CODES: dict[SupportedLanguage, str] = {
@@ -30,12 +30,13 @@ MAC_CODES: dict[SupportedLanguage, str] = {
     "zh": "zh-CN",
 }
 
+# PP-OCR's own codes (docling knows no other names, apart from "english" and "chinese")
 RAPID_CODES: dict[SupportedLanguage, str] = {
-    "en": "english",
+    "en": "en",
     "de": "german",
     "fr": "french",
-    "es": "spanish",
-    "zh": "chinese",
+    "es": "es",
+    "zh": "ch",
 }
 
 # https://github.com/Goldziher/kreuzberg/blob/main/kreuzberg/_ocr/_paddleocr.py
