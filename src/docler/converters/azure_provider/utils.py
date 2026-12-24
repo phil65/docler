@@ -5,7 +5,7 @@ from docler.markdown import Image, create_image_reference, create_page_break
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence
 
     from azure.ai.documentintelligence.models import AnalyzeResult
 
@@ -40,15 +40,24 @@ def get_metadata(result: AnalyzeResult) -> dict[str, Any]:
     return metadata
 
 
-def replace_page_breaks(content: str) -> str:
+def replace_page_breaks(content: str, pages: Sequence[int] = ()) -> str:
+    """Replace Azure's page breaks with docler's, and add one for the first page.
+
+    Args:
+        content: Markdown from Azure
+        pages: Page numbers of the analyzed pages, counted up from the last one if there
+            are more page breaks (from 1 if empty)
+    """
     azure_marker = r"<!--\s*PageBreak\s*-->"
-    page_num = 1
+    first_page = pages[0] if pages else 1
+    page_num = first_page
+    following = iter(pages[1:])
 
     def replace_marker(match: re.Match[str]) -> str:
         nonlocal page_num
-        page_num += 1
+        page_num = next(following, page_num + 1)
         return create_page_break(next_page=page_num, newline_separators=1)
 
     processed_content = re.sub(azure_marker, replace_marker, content)
-    first_page_marker = create_page_break(next_page=1, newline_separators=1).lstrip()
+    first_page_marker = create_page_break(next_page=first_page, newline_separators=1).lstrip()
     return first_page_marker + processed_content

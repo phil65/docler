@@ -107,7 +107,7 @@ class MistralConverter(DocumentConverter[MistralConfig]):
                 document={"type": "document_url", "document_url": signed_url.url},
                 include_image_base64=True,
                 image_min_size=self.image_min_size,
-                pages=list(parse_page_range(rng)) if rng else None,
+                pages=sorted(parse_page_range(rng)) if rng else None,
             )
         finally:
             # Don't leave the document in the user's Mistral file storage.
