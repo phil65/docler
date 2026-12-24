@@ -1,17 +1,21 @@
 """Tests for the HTTP API (no network: converters are faked)."""
 
 import base64
+import inspect
 import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import httpx2
+from pydantic_settings import BaseSettings
 import pytest
 
 from docler.converters.base import DocumentConverter
 from docler.markdown import Document, Image, create_image_reference
 from docler_api.main import create_app
 from docler_api.settings import ApiSettings, check_bind
+from docler_config.chunker_configs import BaseChunkerConfig
+from docler_config.converter_configs import BaseConverterConfig, UpstageConfig
 
 
 if TYPE_CHECKING:
@@ -36,6 +40,15 @@ URL_CONFIGS = [
     pytest.param({"type": "upstage", "BASE_URL": ATTACKER}, id="upstage-upper"),
     pytest.param({"type": "azure", "Endpoint": ATTACKER}, id="azure-mixed-case"),
 ]
+
+# What `BaseSettings.__init__` takes besides the fields, whatever the installed version.
+INIT_ARGS = [
+    name
+    for name, param in inspect.signature(BaseSettings.__init__).parameters.items()
+    if param.kind is not param.VAR_KEYWORD
+]
+CONVERTER_TYPES = [kls.model_fields["type"].default for kls in BaseConverterConfig.__subclasses__()]
+CHUNKER_TYPES = [kls.model_fields["type"].default for kls in BaseChunkerConfig.__subclasses__()]
 
 
 @pytest.fixture
@@ -159,6 +172,168 @@ async def test_convert_rejects_client_urls_in_chunker(client: httpx2.AsyncClient
     response = await client.post("/v1/convert", files=_files(), data=data, headers=AUTH)
     assert response.status_code == 400  # noqa: PLR2004
     assert not sent
+
+
+async def _convert_error(client: httpx2.AsyncClient, config: Any, chunker: Any = None) -> str:
+    """Convert with a config that must be refused, returning the error text."""
+    data = {"converter": json.dumps(config)}
+    if chunker is not None:
+        data["chunker"] = json.dumps(chunker)
+    response = await client.post("/v1/convert", files=_files(), data=data, headers=AUTH)
+    assert response.status_code == 400, response.text  # noqa: PLR2004
+    return response.json()["detail"]
+
+
+def test_init_args_are_known():
+    assert {"_cli_parse_args", "_env_file", "_env_prefix", "_secrets_dir"} <= set(INIT_ARGS)
+    assert {"upstage", "aggregated"} <= set(CONVERTER_TYPES)
+    assert {"markdown", "ai"} <= set(CHUNKER_TYPES)
+
+
+@pytest.mark.parametrize("arg", INIT_ARGS)
+@pytest.mark.parametrize("value", [None, True, ".env", ["--help"]], ids=repr)
+async def test_convert_rejects_settings_init_args(
+    arg: str, value: Any, client: httpx2.AsyncClient, sent: list[Any]
+):
+    for name in CONVERTER_TYPES:
+        config = {"type": name, arg: value}
+        nested = {"type": "aggregated", "converters": [config]}
+        deeper = {"type": "aggregated", "converters": [{"type": "upstage"}, nested]}
+        for sent_config in (config, nested, deeper):
+            assert arg in await _convert_error(client, sent_config)
+    for name in CHUNKER_TYPES:
+        assert arg in await _convert_error(client, {"type": "upstage"}, {"type": name, arg: value})
+    assert not sent
+
+
+@pytest.mark.parametrize("name", CONVERTER_TYPES)
+async def test_convert_rejects_unknown_keys(name: str, client: httpx2.AsyncClient, sent: list[Any]):
+    config = {"type": name, "no_such_field": 1}
+    assert "no_such_field" in await _convert_error(client, config)
+    nested = {"type": "aggregated", "converters": [config]}
+    assert "converters.0" in await _convert_error(client, nested)
+    assert not sent
+
+
+def test_settings_init_args_still_work_in_code(tmp_path: Path):
+    (tmp_path / "settings.env").write_text("UPSTAGE_OCR=force\n")
+    assert UpstageConfig(_env_file=tmp_path / "settings.env").ocr == "force"
+
+
+@pytest.mark.parametrize(
+    ("config", "chunker"),
+    [
+        ({"type": "upstage", "ocr": "force", "base64_categories": ["table"]}, None),
+        ({"type": "upstage", "OCR": "force"}, None),  # as pydantic-settings accepts it
+        ({"type": "mistral", "languages": ["en", "de"], "api_key": "client-key"}, None),
+        ({"type": "docling_remote", "ocr_engine": "rapid_ocr", "page_range": "1-3"}, None),
+        (
+            {"type": "azure", "model": "prebuilt-read", "additional_features": ["barcodes"]},
+            {"type": "markdown", "max_chunk_size": 1000},
+        ),
+        (
+            {
+                "type": "aggregated",
+                "converters": [{"type": "upstage", "ocr": "force"}, {"type": "docling_remote"}],
+                "mime_preferences": {"application/pdf": "upstage"},
+            },
+            None,
+        ),
+    ],
+)
+async def test_convert_accepts_config_fields(
+    config: dict[str, Any], chunker: Any, client: httpx2.AsyncClient, sent: list[Any]
+):
+    data = {"converter": json.dumps(config)}
+    if chunker:
+        data["chunker"] = json.dumps(chunker)
+    response = await client.post("/v1/convert", files=_files(), data=data, headers=AUTH)
+    assert response.status_code == 200, response.text  # noqa: PLR2004
+    # The aggregated converter passes the file on
+    expected = config.get("mime_preferences", {}).get("application/pdf", config["type"])
+    assert [c.NAME for c in sent] == [expected]
+
+
+@pytest.mark.parametrize(
+    ("variable", "value", "config", "chunker", "field"),
+    [
+        ("UPSTAGE_OCR", "env-value", {"type": "upstage"}, None, "ocr"),
+        (
+            "AZURE_DOC_INTELLIGENCE_ADDITIONAL_FEATURES",
+            '["env-value"]',
+            {"type": "azure", "model": "prebuilt-read"},
+            None,
+            "additional_features",
+        ),
+        ("CONVERTERS", '[{"type": "env-value"}]', {"type": "aggregated"}, None, "converters"),
+        (
+            "UPSTAGE_OCR",
+            "env-value",
+            {"type": "aggregated", "converters": [{"type": "upstage"}]},
+            None,
+            "ocr",
+        ),
+        ("CHUNK_OVERLAP", "77777", {"type": "upstage"}, {"type": "markdown"}, "chunk_overlap"),
+    ],
+)
+async def test_config_errors_leave_out_server_values(
+    variable: str,
+    value: str,
+    config: dict[str, Any],
+    chunker: Any,
+    field: str,
+    client: httpx2.AsyncClient,
+    sent: list[Any],
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setenv(variable, value)
+    detail = await _convert_error(client, config, chunker)
+    assert field in detail
+    assert "env-value" not in detail
+    assert "77777" not in detail
+    assert not sent
+
+
+async def test_config_error_explains_client_values(client: httpx2.AsyncClient, sent: list[Any]):
+    config = {"type": "aggregated", "converters": [{"type": "upstage", "ocr": "never"}]}
+    detail = await _convert_error(client, config)
+    assert detail == (
+        "Invalid config: aggregated.converters.0.upstage.ocr: Input should be 'auto' or 'force'"
+    )
+
+
+@pytest.mark.parametrize("wrapped", [True, False])
+async def test_conversion_errors_leave_out_server_values(
+    wrapped: bool, client: httpx2.AsyncClient, monkeypatch: pytest.MonkeyPatch
+):
+    """The messages of HTTP clients can contain the configured URL and the key."""
+    url = "http://docling.internal:5001/v1/convert/file"
+
+    async def fail(*_: Any, **__: Any) -> Document:
+        response = httpx2.Response(502, request=httpx2.Request("POST", url))
+        try:
+            response.raise_for_status()
+        except httpx2.HTTPError as e:
+            if not wrapped:
+                raise
+            msg = f"Docling service error: {e}"
+            raise ValueError(msg) from e
+        raise AssertionError
+
+    monkeypatch.setattr(DocumentConverter, "convert_content", fail)
+    data = {"converter": '{"type": "docling_remote"}'}
+    response = await client.post("/v1/convert", files=_files(), data=data, headers=AUTH)
+    assert response.status_code == (400 if wrapped else 500)
+    assert "HTTPStatusError" in response.json()["detail"]
+    assert "docling.internal" not in response.text
+
+
+async def test_conversion_error_keeps_own_message(client: httpx2.AsyncClient):
+    data = {"converter": '{"type": "docling_remote"}'}
+    files = {"file": ("song.mp3", b"x", "audio/mpeg")}
+    response = await client.post("/v1/convert", files=files, data=data, headers=AUTH)
+    assert response.status_code == 400  # noqa: PLR2004
+    assert "Unsupported MIME type audio/mpeg" in response.json()["detail"]
 
 
 async def test_convert_uses_server_url_by_default(

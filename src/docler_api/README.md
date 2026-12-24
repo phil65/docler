@@ -39,7 +39,11 @@ DOCLER_API_TOKEN=... docler api --host 0.0.0.0 --port 8000  # any other host nee
 Configs sent by clients cannot set `base_url` or `endpoint` (the URL that receives the
 server's API keys and the uploaded file): the server sets them through its environment
 (`UPSTAGE_BASE_URL`, `AZURE_DOC_INTELLIGENCE_ENDPOINT`, `DOCLING_REMOTE_ENDPOINT`). Such a
-config is rejected with 400.
+config is rejected with 400, as is one with any key that isn't in the config schema, at
+every nesting level.
+
+Error responses name the config field or the kind of error, but don't repeat values the
+server read from its environment; details of failed provider requests are in the server log.
 
 ### Response of `/v1/convert`
 
