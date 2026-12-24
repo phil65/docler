@@ -1,16 +1,17 @@
-"""ASGI middleware: bearer-token auth and the upload size limit.
+"""ASGI middleware: bearer-token auth, the origin check and the upload size limit.
 
-Both run before the request body is read, so an unauthenticated or oversized upload is
+All run before the request body is read, so an unauthenticated or oversized upload is
 refused without being parsed or spooled.
 """
 
 import contextlib
 import hmac
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 import anyenv
 
-from docler_api.settings import TOKEN_ENV, is_loopback
+from docler_api.settings import CORS_ORIGINS_ENV, TOKEN_ENV, is_loopback
 
 
 if TYPE_CHECKING:
@@ -34,12 +35,39 @@ async def _send_json(send: Send, status: int, body: dict[str, Any], **headers: s
     await send({"type": "http.response.body", "body": raw})
 
 
+def _is_local_name(host: str) -> bool:
+    """Whether a `Host` header names this machine (`localhost:8000`, `[::1]`, ...)."""
+    try:
+        name = urlsplit(f"//{host}").hostname or ""
+    except ValueError:
+        return False
+    return is_loopback(name) or name.endswith(".localhost")
+
+
 class ApiGuard:
     """Checks the bearer token and limits the request body size."""
 
     def __init__(self, app: ASGIApp, settings: ApiSettings) -> None:
         self.app = app
         self.settings = settings
+
+    def _browser_error(self, scope: Scope) -> tuple[int, str] | None:
+        """Refuse web pages of other origins on a server without a token.
+
+        Browsers send forms to local servers without asking first (no CORS preflight), and a
+        page's own host name can be pointed to a loopback address.
+        """
+        headers = dict(scope["headers"])
+        host = headers.get(b"host", b"").decode("latin-1").lower()
+        if scope.get("server") and host and not _is_local_name(host):
+            return 403, f"Set {TOKEN_ENV} to serve the Docler API under the host name {host!r}"
+        origin = headers.get(b"origin", b"").decode("latin-1").lower()
+        allowed = {o.lower() for o in self.settings.cors_origins}
+        if not origin or origin in allowed or "*" in allowed:
+            return None
+        if origin.partition("://")[2] == host:  # the API's own pages (/docs)
+            return None
+        return 403, f"Origin not in {CORS_ORIGINS_ENV}"
 
     def _auth_error(self, scope: Scope) -> tuple[int, str] | None:
         token = self.settings.token
@@ -48,7 +76,7 @@ class ApiGuard:
             # uvicorn directly on a public address, bypassing `docler api`'s check).
             server = scope.get("server")
             if is_loopback(server[0] if server else None):
-                return None
+                return self._browser_error(scope)
             return 403, f"Set {TOKEN_ENV} to serve the Docler API on a non-loopback address"
         headers = dict(scope["headers"])
         scheme, _, sent = headers.get(b"authorization", b"").decode("latin-1").partition(" ")

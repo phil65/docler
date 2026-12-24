@@ -25,6 +25,11 @@ DOCLER_API_TOKEN=... docler api --host 0.0.0.0 --port 8000  # any other host nee
 
 `/health` and `/ready` need no token.
 
+Without a token the server answers 403 to web pages of other origins (an `Origin` header that
+is neither the server's own nor in `DOCLER_API_CORS_ORIGINS`) and to requests for a host name
+other than `localhost` or a loopback address: set a token to serve it behind a proxy under
+another name. Clients that aren't browsers send no `Origin`.
+
 ### Endpoints
 
 - **POST /v1/convert**: convert a document, and chunk it when a chunker config is given.

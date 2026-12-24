@@ -406,6 +406,53 @@ async def test_non_loopback_without_token_is_refused():
         assert (await c.get("/health")).status_code == 200  # noqa: PLR2004
 
 
+@pytest.mark.parametrize(
+    "origin", ["https://other.example", "http://localhost:3000", "http://127.0.0.1", "null"]
+)
+async def test_other_origins_need_a_token(origin: str, sent: list[Any]):
+    async with make_client(host="127.0.0.1:8000") as c:
+        headers = {"Origin": origin}
+        data = {"converter": UPSTAGE}
+        response = await c.post("/v1/convert", files=_files(), data=data, headers=headers)
+        assert response.status_code == 403  # noqa: PLR2004
+        assert "DOCLER_API_CORS_ORIGINS" in response.json()["detail"]
+        assert (await c.get("/health", headers=headers)).status_code == 200  # noqa: PLR2004
+    assert not sent
+    async with make_client(host="127.0.0.1:8000", token=TOKEN) as c:
+        headers |= AUTH
+        response = await c.post("/v1/convert", files=_files(), data=data, headers=headers)
+        assert response.status_code == 200  # noqa: PLR2004
+
+
+@pytest.mark.parametrize("cors_origins", [("https://App.example",), ("*",)])
+async def test_cors_origins_need_no_token_on_localhost(cors_origins: tuple[str, ...]):
+    async with make_client(cors_origins=cors_origins) as c:
+        response = await c.get("/v1/chunkers", headers={"Origin": "https://app.example"})
+        assert response.status_code == 200  # noqa: PLR2004
+
+
+@pytest.mark.parametrize(
+    ("host", "status"),
+    [
+        ("localhost:8000", 200),
+        ("docler.localhost", 200),
+        ("LOCALHOST", 200),
+        ("127.0.0.1:8000", 200),
+        ("[::1]:8000", 200),
+        ("rebound.example:8000", 403),
+        ("localhost.example", 403),
+        ("[bad", 403),
+    ],
+)
+async def test_host_names_served_without_token(host: str, status: int):
+    async with make_client() as c:
+        for headers in ({"Host": host}, {"Host": host, "Origin": f"http://{host}"}):
+            assert (await c.get("/v1/chunkers", headers=headers)).status_code == status
+    async with make_client(token=TOKEN) as c:
+        response = await c.get("/v1/chunkers", headers={**AUTH, "Host": host})
+        assert response.status_code == 200  # noqa: PLR2004
+
+
 @pytest.mark.parametrize("host", ["127.0.0.1", "localhost", "::1"])
 def test_check_bind_allows_loopback_without_token(host: str):
     check_bind(host, ApiSettings())
