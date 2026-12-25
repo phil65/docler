@@ -10,6 +10,7 @@ import pytest
 from docler.markdown import Document, TextChunk
 from docler.processors.ai_processor import LineCorrection, LLMProofReader, chunk_line_spans
 from docler_config.chunker_configs import MarkdownChunkerConfig
+from docler_config.processor_configs import LLMProofReaderConfig
 
 
 class FakeTalk:
@@ -93,3 +94,13 @@ async def test_line_breaks_other_than_newline_survive(
     result = await reader.process(Document(content=FORM_FEED_DOC, source_path="x.md"))
     # Only the corrected text changes: the form feed, CRLF and final newline stay.
     assert result.content == FORM_FEED_DOC.upper()
+
+
+async def test_chunker_of_the_config_is_used(llm_calls: list[str]):
+    chunker = MarkdownChunkerConfig(min_chunk_size=1, max_chunk_size=40, chunk_overlap=0)
+    config = LLMProofReaderConfig(model="test", chunker=chunker)
+    doc = Document(content="# A\n\nalpha\n\n# B\n\nbeta\n")
+    result = await config.get_provider().process(doc)
+    assert "ALPHA" in result.content
+    assert "BETA" in result.content
+    assert len(llm_calls) == 2  # noqa: PLR2004
