@@ -192,7 +192,15 @@ class LLMProofReader(DocumentProcessor[LLMProofReaderConfig]):
         """Process document using line-based corrections."""
         from agentpool import Agent
 
-        agent = Agent[None](model=self.model, system_prompt=self.system_prompt)
+        async def find_corrections(numbered_text: str) -> list[LineCorrection]:
+            # An agent keeps its history, and extracting changes its output type: one per call.
+            agent = Agent[None](model=self.model, system_prompt=self.system_prompt)
+            return await agent.talk.extract_multiple(
+                text=numbered_text,
+                as_type=LineCorrection,
+                prompt=self.prompt_template.format(chunk_text=numbered_text),
+                min_items=0,  # nothing to correct
+            )
 
         corrections: list[LineCorrection] = []
         if self.chunker_config:
@@ -208,13 +216,8 @@ class LLMProofReader(DocumentProcessor[LLMProofReaderConfig]):
                 numbered_text = "\n".join(
                     f"{start + i:5d} | {line}" for i, line in enumerate(lines[start - 1 : end])
                 )
-                user_prompt = self.prompt_template.format(chunk_text=numbered_text)
                 async with semaphore:
-                    found = await agent.talk.extract_multiple(
-                        text=numbered_text,
-                        as_type=LineCorrection,
-                        prompt=user_prompt,
-                    )
+                    found = await find_corrections(numbered_text)
                 return [c for c in found if start <= c.line_number <= end]
 
             spans = chunk_line_spans(doc.content, chunks)
@@ -222,14 +225,7 @@ class LLMProofReader(DocumentProcessor[LLMProofReaderConfig]):
             corrections = [c for result in results for c in result]
         else:
             # Process the entire document at once
-            numbered_text = add_line_numbers(doc.content)
-            user_prompt = self.prompt_template.format(chunk_text=numbered_text)
-
-            corrections = await agent.talk.extract_multiple(
-                text=numbered_text,
-                as_type=LineCorrection,
-                prompt=user_prompt,
-            )
+            corrections = await find_corrections(add_line_numbers(doc.content))
 
         new_content, corrected_lines = apply_corrections(doc.content, corrections)
         metadata = doc.metadata.copy() if doc.metadata else {}
