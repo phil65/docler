@@ -132,7 +132,7 @@ class LlamaIndexChunker(TextChunker[LlamaIndexChunkerConfig]):
                 content=node.get_content(),
                 source_doc_id=doc.source_path or "",
                 chunk_index=i,
-                page_number=None if line is None else pages[line],
+                page_number=None if line is None or line >= len(pages) else pages[line],
                 images=chunk_images,
                 metadata={**(extra_metadata or {}), **metadata},
             )

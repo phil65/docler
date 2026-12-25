@@ -1,6 +1,7 @@
 """Page numbers and images of chunks, for all chunkers."""
 
 import re
+import time
 from typing import TYPE_CHECKING
 
 import pytest
@@ -11,6 +12,7 @@ from docler.chunkers.llamaindex_chunker import LlamaIndexChunker
 from docler.chunkers.markdown_chunker import MarkdownChunker
 from docler.chunkers.token_chunker import TokenAwareChunker, chunker as token_chunker_module
 from docler.markdown import Document, Image, create_page_break
+from docler.markdown.utils import get_line_pages
 
 
 if TYPE_CHECKING:
@@ -91,3 +93,10 @@ def test_ai_chunks_have_pages_and_images():
     assert [image.filename for image in result.images] == ["11.png"]
     outside = Chunk(start_row=rows + 5, end_row=rows + 9, keywords=[], references=[])
     assert create_text_chunk(doc, outside, 0).page_number is None
+
+
+def test_unfinished_page_breaks_take_no_time():
+    line = '<!-- docler:page_break "next_page": ' * 20_000
+    start = time.perf_counter()
+    assert get_line_pages(line) == [None]
+    assert time.perf_counter() - start < 5  # noqa: PLR2004
