@@ -42,6 +42,12 @@ def test_other_text_is_kept():
     assert image.content == SVG
 
 
+def test_json_dump_can_be_loaded():
+    image = Image(id="i", content=PNG, mime_type="image/png")
+    assert Image.model_validate_json(image.model_dump_json()).content == PNG
+    assert image.model_dump()["content"] == PNG
+
+
 async def test_inline_images_survive_a_round_trip(tmp_path: Path):
     image = Image(id="i", content=PNG, mime_type="image/png", filename="i.png")
     doc = Document(content="![i](i.png)", images=[image])

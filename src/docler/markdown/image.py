@@ -5,7 +5,7 @@ from io import BytesIO
 import mimetypes
 from typing import TYPE_CHECKING, Any
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_serializer, field_validator
 from schemez import MimeType, Schema
 import upath
 import upathtools
@@ -46,6 +46,10 @@ class Image(Schema):
             return base64.b64decode("".join(data.split()), validate=True)
         except ValueError:
             return value  # not base64: text such as SVG, stored as UTF-8
+
+    @field_serializer("content", when_used="json")
+    def _encode_base64(self, value: bytes) -> str:
+        return base64.b64encode(value).decode()
 
     def to_base64(self) -> str:
         """Convert image content to base64 string.
