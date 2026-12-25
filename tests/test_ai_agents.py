@@ -11,7 +11,9 @@ pytest.importorskip("agentpool")
 
 from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 
-from docler.markdown import Document
+from docler.annotators.ai_document_annotator import AIDocumentAnnotator
+from docler.markdown import Document, TextChunk
+from docler.models import ChunkedDocument
 from docler.processors.ai_processor import LLMProofReader
 
 
@@ -70,3 +72,12 @@ async def test_proof_reader_accepts_text_without_errors(chunker: Any):
     result = await reader.process(Document(content="# A\nword"))
     assert result.content == "# A\nword"
     assert result.metadata["proof_reading"]["corrections"] == []
+
+
+async def test_document_annotator_sends_each_chunk_once():
+    requests: list[list[str]] = []
+    model = _model(lambda _: {"topics": ["t"], "keywords": [], "entities": []}, requests)
+    chunks = [TextChunk(content=f"text {i}", source_doc_id="d", chunk_index=i) for i in range(3)]
+    await AIDocumentAnnotator(model).annotate(ChunkedDocument(content="text", chunks=chunks))
+    assert [len(prompts) for prompts in requests] == [1, 1, 1]
+    assert [chunk.metadata["topics"] for chunk in chunks] == [["t"]] * 3

@@ -85,11 +85,6 @@ class AIDocumentAnnotator[TMetadata: Schema = DefaultMetadata](
         """
         from agentpool import Agent
 
-        agent = Agent(
-            model=self.model,
-            system_prompt=self.system_prompt,
-            output_type=self.metadata_model,
-        )
         # Get a condensed version of the document for context
         context = (
             document.content[: self.max_context_length] + "..."
@@ -100,6 +95,12 @@ class AIDocumentAnnotator[TMetadata: Schema = DefaultMetadata](
         semaphore = asyncio.Semaphore(self.batch_size)
 
         async def annotate_chunk(chunk: TextChunk) -> None:
+            # One agent per chunk: it would send its history (the other chunks) along.
+            agent = Agent(
+                model=self.model,
+                system_prompt=self.system_prompt,
+                output_type=self.metadata_model,
+            )
             prompt = self.user_prompt.format(context=context, chunk=chunk.content)
             try:
                 async with semaphore:
