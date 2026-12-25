@@ -3,6 +3,7 @@
 import contextlib
 from datetime import datetime
 import mimetypes
+import os.path
 import re
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -10,6 +11,7 @@ from pydantic import Field
 from schemez import MimeType, Schema
 import upath
 
+from docler.log import get_logger
 from docler.markdown.image import Image
 from docler.markdown.utils import create_image_reference
 
@@ -18,10 +20,35 @@ if TYPE_CHECKING:
     from upath.types import JoinablePathLike
 
 
+logger = get_logger(__name__)
+
 ImageReferenceFormat = Literal["inline_base64", "file_paths", "keep_internal"]
 
 # The delimiters are lines of their own: a value can contain "---".
 FRONTMATTER_PATTERN = re.compile(r"---[ \t\r]*\n(.*?\n)?---[ \t\r]*(?:\n|\Z)", re.DOTALL)
+
+
+def _path_in_folder(folder: upath.UPath, name: str) -> upath.UPath | None:
+    """Join a file name from a document to a folder.
+
+    The document may come from anyone: None if the name leads out of the folder (`../x`, an
+    absolute path, a symlink) or names another storage.
+    """
+    try:
+        if folder.protocol not in {"", "file", "local"}:
+            path = folder / name
+            # UPath's own resolve() only normalizes; the one for HTTP sends requests.
+            inside = upath.UPath.resolve(folder) in upath.UPath.resolve(path).parents
+        else:
+            folder = upath.UPath(folder.path)
+            path = folder / name
+            # Compared as text first: resolving a network share would contact its server.
+            root = upath.UPath(os.path.normpath(str(folder.absolute())))
+            target = upath.UPath(os.path.normpath(str(path.absolute())))
+            inside = root in target.parents and root.resolve() in path.resolve().parents
+    except ValueError, OSError:  # another protocol, a null byte, a symlink loop
+        return None
+    return path if inside else None
 
 
 class Document(Schema):
@@ -61,6 +88,8 @@ class Document(Schema):
     @classmethod
     async def from_file(cls, file_path: JoinablePathLike, *, load_images: bool = True) -> Document:
         """Load a Document from a markdown file, parsing embedded images and metadata.
+
+        Images outside of the file's folder are not loaded; their links stay as they are.
 
         Args:
             file_path: Path to the markdown file.
@@ -108,8 +137,11 @@ class Document(Schema):
                 images.append(image)
             elif load_images:
                 # File path reference, try to load file if possible
-                img_path = path.parent / img_url
-                if img_path.exists():
+                img_path = _path_in_folder(path.parent, img_url)
+                if img_path is None:
+                    msg = "Not loading image %r: it isn't in the folder of the markdown file"
+                    logger.warning(msg, img_url)
+                elif img_path.exists():
                     mime_type = None
                     with contextlib.suppress(Exception):
                         mime_type, _ = mimetypes.guess_type(str(img_path))
@@ -268,6 +300,18 @@ class Document(Schema):
         # Combine frontmatter and processed content
         return frontmatter_content + processed_content
 
+    def _image_files(self, folder: upath.UPath) -> list[tuple[upath.UPath, Image]]:
+        """The images with a filename and the path to save each one to in a folder."""
+        files: list[tuple[upath.UPath, Image]] = []
+        for image in self.images:
+            if image.filename:
+                path = _path_in_folder(folder, image.filename)
+                if path is None:
+                    msg = f"Image {image.id!r} leads out of {folder}: {image.filename!r}"
+                    raise ValueError(msg)
+                files.append((path, image))
+        return files
+
     async def export_to_directory(
         self,
         output_dir: JoinablePathLike,
@@ -284,8 +328,12 @@ class Document(Schema):
             output_dir: The directory path to export to.
             include_frontmatter: Whether to include YAML frontmatter
             md_filename: Filename of the markdown file (defaults to document.md)
+
+        Raises:
+            ValueError: If the filename of an image leads out of the directory.
         """
         dir_path = upath.UPath(output_dir)
+        files = self._image_files(dir_path)
         dir_path.mkdir(parents=True, exist_ok=True)
 
         # Build markdown with requested options
@@ -299,10 +347,8 @@ class Document(Schema):
         md_path.write_text(markdown_content, encoding="utf-8")
 
         # Save images
-        for image in self.images:
-            if image.filename:
-                img_path = dir_path / image.filename
-                img_path.write_bytes(image.content)
+        for img_path, image in files:
+            img_path.write_bytes(image.content)
 
     async def export_to_markdown_file(
         self,
@@ -318,7 +364,12 @@ class Document(Schema):
             include_frontmatter: Whether to include YAML frontmatter
             inline_images: Whether to embed images as base64 data URLs (True)
                           or keep as file paths (False)
+
+        Raises:
+            ValueError: If the filename of an image to save leads out of the file's folder.
         """
+        md_path = upath.UPath(output_path)
+        files = [] if inline_images else self._image_files(md_path.parent)
         # Build markdown with requested options
         markdown_content = self._build_markdown(
             include_frontmatter=include_frontmatter,
@@ -326,16 +377,11 @@ class Document(Schema):
         )
 
         # Save to file
-        md_path = upath.UPath(output_path)
         md_path.parent.mkdir(parents=True, exist_ok=True)
         md_path.write_text(markdown_content, encoding="utf-8")
 
-        # If not using inline images, save the image files
-        if not inline_images and self.images:
-            for image in self.images:
-                if image.filename:
-                    img_path = md_path.parent / image.filename
-                    img_path.write_bytes(image.content)
+        for img_path, image in files:
+            img_path.write_bytes(image.content)
 
     def to_markdown(
         self,
