@@ -1,8 +1,9 @@
 """Aggregated document converter that delegates to appropriate converters."""
 
+import asyncio
+import copy
 from typing import TYPE_CHECKING
-
-import anyenv
+from weakref import WeakKeyDictionary
 
 from docler.converters.base import DocumentConverter
 from docler.converters.registry import ConverterRegistry
@@ -16,6 +17,7 @@ if TYPE_CHECKING:
 
     from docler.common_types import PageRangeString, SupportedLanguage
     from docler.converters.base import ConverterResult
+    from docler.markdown import Document
 
 
 class AggregatedConverter(DocumentConverter[AggregatedConverterConfig]):
@@ -45,25 +47,55 @@ class AggregatedConverter(DocumentConverter[AggregatedConverterConfig]):
         """
         super().__init__(languages=languages, page_range=page_range)
         self._registry = registry or ConverterRegistry.create_default(languages=languages)
+        self._semaphores: WeakKeyDictionary[
+            asyncio.AbstractEventLoop,
+            WeakKeyDictionary[DocumentConverter, asyncio.Semaphore],
+        ] = WeakKeyDictionary()
 
     @classmethod
     def from_config(cls, config: AggregatedConverterConfig) -> AggregatedConverter:
         """Create an AggregatedConverter instance from a configuration."""
         registry = ConverterRegistry()
         for converter_config in config.converters:
+            if converter_config.page_range is None and config.page_range is not None:
+                converter_config = converter_config.model_copy(
+                    update={"page_range": config.page_range}
+                )
             converter = converter_config.get_provider()
             registry.register(converter)
         for mime_or_ext, converter_name in config.mime_preferences.items():
             registry.set_preference(mime_or_ext, converter_name)
 
-        return cls(registry=registry)
+        return cls(page_range=config.page_range, registry=registry)
 
     def to_config(self) -> AggregatedConverterConfig:
         """Extract configuration from the converter instance."""
         return AggregatedConverterConfig(
+            page_range=self.page_range,
             mime_preferences=dict(self._registry._preferences),
             converters=[converter.to_config() for converter in self._registry._converters],
         )
+
+    def _get_semaphore(self, converter: DocumentConverter) -> asyncio.Semaphore:
+        """Get or create a per-delegate semaphore for the active event loop."""
+        loop = asyncio.get_running_loop()
+        loop_sems = self._semaphores.get(loop)
+        if loop_sems is None:
+            loop_sems = WeakKeyDictionary()
+            self._semaphores[loop] = loop_sems
+        semaphore = loop_sems.get(converter)
+        if semaphore is None:
+            semaphore = asyncio.Semaphore(converter.MAX_CONCURRENCY)
+            loop_sems[converter] = semaphore
+        return semaphore
+
+    def _prepare_delegate(self, converter: DocumentConverter) -> DocumentConverter:
+        """Apply this converter's page_range when the delegate has none of its own."""
+        if converter.page_range is not None or self.page_range is None:
+            return converter
+        delegate = copy.copy(converter)
+        delegate.page_range = self.page_range
+        return delegate
 
     def get_supported_mime_types(self) -> set[str]:
         """Get all MIME types supported by registered converters."""
@@ -82,6 +114,32 @@ class AggregatedConverter(DocumentConverter[AggregatedConverterConfig]):
         """
         self._registry.set_preference(mime_or_extension, converter_name)
 
+    async def convert_content(
+        self,
+        content: bytes | BytesIO | str,
+        mime_type: MimeType,
+        *,
+        source_path: str | None = None,
+        title: str | None = None,
+        pdf_password: str | None = None,
+    ) -> Document:
+        """Convert document content by delegating to the matching registered converter."""
+        converter = self._registry.get_converter_by_mime(mime_type)
+        if not converter:
+            supported = self.get_supported_mime_types()
+            msg = f"Unsupported MIME type {mime_type}. Must be one of: {supported}"
+            raise ValueError(msg)
+
+        delegate = self._prepare_delegate(converter)
+        async with self._get_semaphore(converter):
+            return await delegate.convert_content(
+                content,
+                mime_type,
+                source_path=source_path,
+                title=title,
+                pdf_password=pdf_password,
+            )
+
     async def _convert_async(self, data: BytesIO, mime_type: MimeType) -> ConverterResult:
         """Delegate conversion to the appropriate converter.
 
@@ -89,14 +147,11 @@ class AggregatedConverter(DocumentConverter[AggregatedConverterConfig]):
         but we only have BytesIO. We use the mime_type as a fallback.
         For better results, use convert_file() or pass a preference.
         """
-        # Use mime_type directly since we don't have a filename
         converter = self._registry.get_converter_by_mime(mime_type)
         if not converter:
             msg = f"No converter found for mime type: {mime_type}"
             raise ValueError(msg)
 
-        # Delegate to the selected converter's conversion method
-        try:
-            return await converter._convert_async(data, mime_type)
-        except NotImplementedError:
-            return await anyenv.run_in_thread(converter._convert_sync, data, mime_type)
+        delegate = self._prepare_delegate(converter)
+        async with self._get_semaphore(converter):
+            return await delegate._convert_threaded(data, mime_type)

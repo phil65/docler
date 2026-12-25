@@ -123,9 +123,12 @@ class MarkerConverter(DocumentConverter[MarkerConfig]):
         try:
             service = PROVIDERS.get(self.llm_provider) if self.llm_provider else None
             artifacts = self._get_artifacts()
-            converter = PdfConverter(
-                artifact_dict=artifacts, llm_service=service, config=self.config
-            )
+            config = dict(self.config)
+            if self.page_range:
+                config["page_range"] = sorted(parse_page_range(self.page_range, shift=-1))
+            else:
+                config.pop("page_range", None)
+            converter = PdfConverter(artifact_dict=artifacts, llm_service=service, config=config)
             rendered: MarkdownOutput = converter(tmp.name)
             content, images = process_response(rendered.model_dump())
             return ConverterResult(content=content, images=images)
