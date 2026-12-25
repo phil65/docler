@@ -6,6 +6,7 @@ import mimetypes
 import os.path
 import re
 from typing import TYPE_CHECKING, Any, Literal
+from urllib.parse import unquote
 
 from pydantic import Field
 from schemez import MimeType, Schema
@@ -39,6 +40,18 @@ MEDIA_SUFFIX = re.compile(
 depends on the system, and includes source code (`.ts`)."""
 
 
+def _leaves_url(name: str) -> bool:
+    """Whether a name leads out of a remote folder in a way that only the server's side sees.
+
+    HTTP clients decode `%2e%2e` to `..`. What follows `?` or `#` is no part of the path, so the
+    file has another type than the name says (`admin?x.png`).
+    """
+    decoded = unquote(name)
+    while decoded != name:
+        name, decoded = decoded, unquote(decoded)
+    return ".." in re.split(r"[/\\]", name) or "?" in name or "#" in name
+
+
 def _media_path(folder: upath.UPath, name: str) -> upath.UPath | None:
     """Get the path of an image, audio, video or PDF file that a document names.
 
@@ -47,6 +60,8 @@ def _media_path(folder: upath.UPath, name: str) -> upath.UPath | None:
     """
     try:
         if folder.protocol not in {"", "file", "local"}:
+            if _leaves_url(name):
+                return None
             path = folder / name
             # UPath's own resolve() only normalizes; the one for HTTP sends requests.
             inside = upath.UPath.resolve(folder) in upath.UPath.resolve(path).parents

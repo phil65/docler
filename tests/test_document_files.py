@@ -6,6 +6,7 @@ import pytest
 import upath
 
 from docler.markdown import Document, Image
+from docler.markdown.document import _media_path
 
 
 if TYPE_CHECKING:
@@ -116,3 +117,22 @@ async def test_images_that_were_not_found_replace_nothing(folder: Path, tmp_path
     (out / "photo.png").write_text("private")
     await (await Document.from_directory(folder)).export_to_directory(out)
     assert (out / "photo.png").read_text() == "private"
+
+
+@pytest.mark.parametrize(
+    ("name", "allowed"),
+    [
+        ("x.png", True),
+        ("img/my%20x.png", True),
+        ("../x.png", False),
+        ("%2e%2e/x.png", False),
+        ("%252E%252e/x.png", False),
+        ("..%2fx.png", False),
+        ("admin?.png", False),
+        ("admin#.png", False),
+    ],
+)
+def test_names_in_a_web_folder(name: str, allowed: bool):
+    # aiohttp would request /docs/x.png for "%2e%2e/x.png".
+    folder = upath.UPath("http://example.invalid/docs/a")
+    assert (_media_path(folder, name) is not None) == allowed
