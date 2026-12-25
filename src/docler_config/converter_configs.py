@@ -93,8 +93,8 @@ Only respond with the content, nothing else.
 """
 
 
-def default_languages() -> set[SupportedLanguage]:
-    return {"en"}
+def default_languages() -> list[SupportedLanguage]:
+    return ["en"]
 
 
 class BaseConverterConfig(ProviderConfig):
@@ -114,7 +114,7 @@ class DoclingConverterConfig(BaseConverterConfig):
     type: Literal["docling"] = Field("docling", init=False)
     """Type discriminator for docling converter."""
 
-    languages: set[SupportedLanguage] = Field(default_factory=default_languages)
+    languages: list[SupportedLanguage] = Field(default_factory=default_languages)
     """List of supported languages for the converter."""
 
     image_scale: float = Field(default=2.0, gt=0)
@@ -148,7 +148,7 @@ class MarkItDownConfig(BaseConverterConfig):
     type: Literal["markitdown"] = Field("markitdown", init=False)
     """Type discriminator for MarkItDown converter."""
 
-    languages: set[SupportedLanguage] = Field(default_factory=default_languages)
+    languages: list[SupportedLanguage] = Field(default_factory=default_languages)
     """List of supported languages for the converter."""
 
     def get_provider(self) -> DocumentConverter:
@@ -164,7 +164,7 @@ class DataLabConfig(BaseConverterConfig):
     type: Literal["datalab"] = Field("datalab", init=False)
     """Type discriminator for DataLab converter."""
 
-    languages: set[SupportedLanguage] = Field(default_factory=default_languages)
+    languages: list[SupportedLanguage] = Field(default_factory=default_languages)
     """List of supported languages for the converter."""
 
     api_key: SecretStr | None = None
@@ -194,7 +194,7 @@ class LLMConverterConfig(BaseConverterConfig):
     type: Literal["llm"] = Field("llm", init=False)
     """Type discriminator for LLM converter."""
 
-    languages: set[SupportedLanguage] = Field(default_factory=default_languages)
+    languages: list[SupportedLanguage] = Field(default_factory=default_languages)
     """List of supported languages for the converter."""
 
     model: ModelIdentifier = DEFAULT_CONVERTER_MODEL
@@ -219,7 +219,7 @@ class MistralConfig(BaseConverterConfig):
     type: Literal["mistral"] = Field("mistral", init=False)
     """Type discriminator for Mistral converter."""
 
-    languages: set[SupportedLanguage] = Field(default_factory=default_languages)
+    languages: list[SupportedLanguage] = Field(default_factory=default_languages)
     """List of supported languages for the converter."""
 
     api_key: SecretStr | None = None
@@ -244,8 +244,8 @@ class LlamaParseConfig(BaseConverterConfig):
     type: Literal["llamaparse"] = Field("llamaparse", init=False)
     """Type discriminator for LlamaParse converter."""
 
-    languages: set[SupportedLanguage] = Field(default_factory=default_languages)
-    """List of supported languages for the converter."""
+    languages: list[SupportedLanguage] = Field(default_factory=default_languages)
+    """Languages of the documents. LlamaParse takes one: the first is used."""
 
     api_key: SecretStr | None = None
     """LlamaParse API key. Falls back to LLAMAPARSE_API_KEY env var."""
@@ -286,8 +286,8 @@ class AzureConfig(BaseConverterConfig):
     type: Literal["azure"] = Field("azure", init=False)
     """Type discriminator for Azure converter."""
 
-    languages: set[SupportedLanguage] = Field(default_factory=default_languages)
-    """List of supported languages for the converter."""
+    languages: list[SupportedLanguage] = Field(default_factory=default_languages)
+    """Languages of the documents. Azure takes one: the first is used."""
 
     endpoint: str | None = None
     """Azure endpoint URL. Falls back to AZURE_DOC_INTELLIGENCE_ENDPOINT envvar."""
@@ -369,7 +369,7 @@ class DoclingRemoteConfig(BaseConverterConfig):
     type: Literal["docling_remote"] = Field("docling_remote", init=False)
     """Type discriminator for remote docling converter."""
 
-    languages: set[SupportedLanguage] = Field(default_factory=default_languages)
+    languages: list[SupportedLanguage] = Field(default_factory=default_languages)
     """List of supported languages for the converter."""
 
     api_key: SecretStr | None = None

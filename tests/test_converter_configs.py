@@ -2,7 +2,7 @@
 
 from typing import TYPE_CHECKING
 
-from docler_config.converter_configs import AzureConfig
+from docler_config.converter_configs import AzureConfig, LlamaParseConfig, MarkItDownConfig
 
 
 if TYPE_CHECKING:
@@ -36,3 +36,11 @@ def test_azure_config_explicit_values(monkeypatch: pytest.MonkeyPatch):
     fields = config.get_config_fields()
     assert fields["api_key"] == "explicit"
     assert fields["endpoint"] == "https://e.example"
+
+
+def test_languages_keep_their_order():
+    # Azure and LlamaParse use only the first one.
+    orders = (["de", "en", "fr"], ["fr", "de", "en"], ["en", "fr", "de"], ["zh", "es", "en"])
+    for cls in (LlamaParseConfig, AzureConfig, MarkItDownConfig):
+        for languages in orders:
+            assert cls(languages=languages).get_config_fields()["languages"] == languages  # ty: ignore[invalid-argument-type]
