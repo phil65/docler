@@ -69,3 +69,35 @@ def test_a_special_token_in_the_text_is_counted_as_text():
     # tiktoken raises for these by default, which failed the whole document.
     text = "before <|endoftext|> after"
     assert count_tokens(text, "gpt-4") > count_tokens("before  after", "gpt-4")
+
+
+async def test_long_tables_are_not_counted_again_for_every_line(monkeypatch: pytest.MonkeyPatch):
+    # The tokens of the whole chunk were counted again for every added line.
+    counted = 0
+
+    def count(text: str, _: str) -> int:
+        nonlocal counted
+        counted += len(text)
+        return len(text.split())
+
+    monkeypatch.setattr(token_chunker_module, "count_tokens", count)
+    lines = ["| a | b |"] * 2000  # 5 words each
+    chunker = TokenAwareChunker(model="gpt-4", max_tokens_per_chunk=4000, chunk_overlap_lines=0)
+    assert _spans(await chunker.split(_doc(lines))) == [(1, 800), (801, 1600), (1601, 2000)]
+    assert counted < 10 * len("\n".join(lines))
+
+
+async def test_chunks_are_as_long_as_the_limit_allows(monkeypatch: pytest.MonkeyPatch):
+    # Joined lines can have fewer tokens (here: none for the line breaks) or more.
+    for extra in (0, 1, 2):
+
+        def count(text: str, _: str, extra: int = extra) -> int:
+            return len(text.split()) + extra * text.count("\n")
+
+        monkeypatch.setattr(token_chunker_module, "count_tokens", count)
+        lines = ["word " * (i % 7) for i in range(300)]
+        chunker = TokenAwareChunker(model="gpt-4", max_tokens_per_chunk=100)
+        for chunk in (await chunker.split(_doc(lines)))[:-1]:
+            start, end = chunk.metadata["line_range"]
+            assert chunk.metadata["token_count"] == count(chunk.content, "") <= 100  # noqa: PLR2004
+            assert count("\n".join(lines[start - 1 : end + 1]), "") > 100  # noqa: PLR2004

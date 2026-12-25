@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Any
 from docler.chunkers.base import TextChunker
 from docler.chunkers.markdown_chunker.utils import assign_images, split_by_headers
 from docler.markdown import TextChunk
+from docler.markdown.utils import get_line_pages
 from docler_config.chunker_configs import MarkdownChunkerConfig
 
 
@@ -50,13 +51,15 @@ class MarkdownChunker(TextChunker[MarkdownChunkerConfig]):
 
     def _fallback_split(
         self, content: str, images: list[Image]
-    ) -> Iterator[tuple[str, list[Image]]]:
-        """Split content by size when no headers exist."""
+    ) -> Iterator[tuple[str, list[Image], int]]:
+        """Split content by size when no headers exist, with the position of each part."""
         start = 0
         while start < len(content):
             chunk_content = content[start : start + self.max_chunk_size]
             chunk_content, chunk_images = assign_images(chunk_content, images)
-            yield chunk_content, chunk_images
+            yield chunk_content, chunk_images, start
+            if start + self.max_chunk_size >= len(content):
+                break  # the overlap alone would just repeat the end
             start += self.max_chunk_size - self.chunk_overlap
 
     async def split(
@@ -72,7 +75,7 @@ class MarkdownChunker(TextChunker[MarkdownChunkerConfig]):
         header_sections = list(split_by_headers(doc.content))
         if not header_sections:
             # Fallback to size-based if no headers
-            for content, images in self._fallback_split(doc.content, doc.images):
+            for content, images, _ in self._fallback_split(doc.content, doc.images):
                 chunk = TextChunk(
                     content=content,
                     source_doc_id=doc.source_path or "",
@@ -85,14 +88,20 @@ class MarkdownChunker(TextChunker[MarkdownChunkerConfig]):
             return chunks
 
         # Process header sections
-        for header, content, level in header_sections:
+        pages = get_line_pages(doc.content)
+        for header, content, level, first_line in header_sections:
+            page = pages[first_line - 1 if header else first_line]
             meta = {**(extra_metadata or {}), "header": header, "level": level}
             if len(content) > self.max_chunk_size:
-                for sub_content, images in self._fallback_split(content, doc.images):
+                for sub_content, images, start in self._fallback_split(content, doc.images):
+                    if start:
+                        text_start = start + len(sub_content) - len(sub_content.lstrip())
+                        page = pages[first_line + content.count("\n", 0, text_start)]
                     chunk = TextChunk(
                         content=_join(header, sub_content),
                         source_doc_id=doc.source_path or "",
                         chunk_index=chunk_idx,
+                        page_number=page,
                         images=images,
                         metadata=dict(meta),
                     )
@@ -104,6 +113,7 @@ class MarkdownChunker(TextChunker[MarkdownChunkerConfig]):
                     content=_join(header, content),
                     source_doc_id=doc.source_path or "",
                     chunk_index=chunk_idx,
+                    page_number=page,
                     images=images,
                     metadata=dict(meta),
                 )
