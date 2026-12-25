@@ -1,6 +1,5 @@
 """Data models for document representation."""
 
-import base64
 import contextlib
 from datetime import datetime
 import mimetypes
@@ -20,6 +19,9 @@ if TYPE_CHECKING:
 
 
 ImageReferenceFormat = Literal["inline_base64", "file_paths", "keep_internal"]
+
+# The delimiters are lines of their own: a value can contain "---".
+FRONTMATTER_PATTERN = re.compile(r"---[ \t\r]*\n(.*?\n)?---[ \t\r]*(?:\n|\Z)", re.DOTALL)
 
 
 class Document(Schema):
@@ -68,6 +70,7 @@ class Document(Schema):
             Document instance reconstructed from the markdown file.
         """
         import yaml
+        from yaml.constructor import ConstructorError
 
         path = upath.UPath(file_path)
         text = path.read_text(encoding="utf-8")
@@ -75,15 +78,16 @@ class Document(Schema):
         # Parse frontmatter if present
         frontmatter = {}
         content = text
-        if text.startswith("---"):
-            fm_end = text.find("---", 3)
-            if fm_end != -1:
-                fm_block = text[3:fm_end]
-                try:
-                    frontmatter = yaml.safe_load(fm_block)
-                except Exception:  # noqa: BLE001
-                    frontmatter = {}
-                content = text[fm_end + 3 :].lstrip("\n")
+        if match := FRONTMATTER_PATTERN.match(text):
+            try:
+                block = yaml.safe_load(match[1] or "")
+            except ConstructorError, ValueError:  # e.g. a tuple or an invalid date
+                block = {}
+            except yaml.YAMLError:
+                block = None
+            if isinstance(block, dict):  # else it's text between two thematic breaks
+                frontmatter = block
+                content = text[match.end() :].lstrip("\n")
 
         # Find all image references: ![id](url)
         image_pattern = re.compile(r"!\[([^\]]+)\]\(([^)]+)\)")
@@ -298,12 +302,7 @@ class Document(Schema):
         for image in self.images:
             if image.filename:
                 img_path = dir_path / image.filename
-                if isinstance(image.content, str):
-                    # Decode if base64 string
-                    img_bytes = base64.b64decode(image.to_base64())
-                else:
-                    img_bytes = image.content
-                img_path.write_bytes(img_bytes)
+                img_path.write_bytes(image.content)
 
     async def export_to_markdown_file(
         self,
@@ -336,12 +335,7 @@ class Document(Schema):
             for image in self.images:
                 if image.filename:
                     img_path = md_path.parent / image.filename
-                    if isinstance(image.content, str):
-                        # Decode if base64 string
-                        img_bytes = base64.b64decode(image.to_base64())
-                    else:
-                        img_bytes = image.content
-                    img_path.write_bytes(img_bytes)
+                    img_path.write_bytes(image.content)
 
     def to_markdown(
         self,

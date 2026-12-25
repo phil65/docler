@@ -74,7 +74,7 @@ class AzureConverter(DocumentConverter[AzureConfig]):
             api_key: Azure API key. Falls back to env var.
             model: Pre-trained model to use
             additional_features: Optional add-on capabilities like
-                BARCODES, FORMULAS, OCR_HIGH_RESOLUTION etc.
+                "barcodes", "formulas", "ocrHighResolution" etc.
 
         Raises:
             MissingConfigurationError: If endpoint or API key cannot be found
@@ -147,7 +147,11 @@ class AzureConverter(DocumentConverter[AzureConfig]):
         )
         from azure.core.exceptions import HttpResponseError
 
-        features = [getattr(DocumentAnalysisFeature, f) for f in self.features]
+        # The SDK's values ("ocrHighResolution"); its member names (OCR_HIGH_RESOLUTION) work, too.
+        members = DocumentAnalysisFeature.__members__
+        features: list[str | DocumentAnalysisFeature] = [
+            members.get(f.upper()) or DocumentAnalysisFeature(f) for f in self.features
+        ]
         try:
             poller = self._client.begin_analyze_document(
                 model_id=self.model,
@@ -168,7 +172,8 @@ class AzureConverter(DocumentConverter[AzureConfig]):
         else:
             metadata = get_metadata(result)
             images = self._convert_azure_images(result, poller.details["operation_id"])
-            content = replace_page_breaks(content)
+            pages = [page.page_number for page in result.pages]
+            content = replace_page_breaks(content, pages)
 
             if images:
                 content = update_content(content, images)

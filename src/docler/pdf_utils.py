@@ -176,7 +176,7 @@ def extract_pdf_pages(
         password: Password for encrypted PDFs
 
     Returns:
-        New PDF containing only specified pages as bytes
+        New PDF containing only specified pages, in document order, as bytes
 
     Raises:
         ValueError: If page range is invalid, PDF data cannot be processed,
@@ -202,7 +202,7 @@ def extract_pdf_pages(
                 parse_page_range(page_range, shift=-1) if page_range else range(len(reader.pages))
             )
             writer = PdfWriter()
-            for i in pages:
+            for i in sorted(pages):
                 if 0 <= i < len(reader.pages):
                     writer.add_page(reader.pages[i])
             writer.write(output)

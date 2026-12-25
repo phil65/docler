@@ -4,7 +4,7 @@ import base64
 from typing import TYPE_CHECKING, ClassVar
 
 from docler.converters.base import ConverterResult, DocumentConverter
-from docler.converters.mistral_provider.utils import convert_image, get_images
+from docler.converters.mistral_provider.utils import get_images
 from docler.markdown import Image, create_image_reference, create_page_break
 from docler.pdf_utils import parse_page_range, shift_page_range
 from docler.utils import get_api_key
@@ -107,7 +107,7 @@ class MistralConverter(DocumentConverter[MistralConfig]):
                 document={"type": "document_url", "document_url": signed_url.url},
                 include_image_base64=True,
                 image_min_size=self.image_min_size,
-                pages=list(parse_page_range(rng)) if rng else None,
+                pages=sorted(parse_page_range(rng)) if rng else None,
             )
         finally:
             # Don't leave the document in the user's Mistral file storage.
@@ -115,12 +115,7 @@ class MistralConverter(DocumentConverter[MistralConfig]):
                 client.files.delete(file_id=uploaded.id)
             except Exception:  # noqa: BLE001
                 self.logger.warning("Failed to delete uploaded file %s", uploaded.id)
-        images = [
-            convert_image(img)
-            for page in r.pages
-            for img in page.images
-            if img.id and img.image_base64
-        ]
+        images = get_images(r)
         # page.index is the 0-based page of the document (it honours page_range).
         content_parts: list[str] = []
         for page in r.pages:

@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 from docler.converters.base import ConverterResult, DocumentConverter
 from docler.markdown import Image, create_image_reference, create_page_break
-from docler.pdf_utils import extract_pdf_pages
+from docler.pdf_utils import extract_pdf_pages, parse_page_range
 from docler.utils import get_api_key
 from docler_config.converter_configs import UPSTAGE_BASE_URL, UpstageConfig
 
@@ -102,9 +102,11 @@ class UpstageConverter(DocumentConverter[UpstageConfig]):
             ValueError: If conversion fails or response is malformed.
         """
         file_content = data.read()
+        page_numbers: list[int] = []  # of the sent pages in the document, if it was cut
         if self.page_range is not None:
             if mime_type == "application/pdf":
                 file_content = extract_pdf_pages(file_content, self.page_range)
+                page_numbers = sorted(parse_page_range(self.page_range)) if self.page_range else []
             else:
                 msg = "page_range only applies to PDFs; converting all of %s"
                 self.logger.warning(msg, mime_type)
@@ -158,8 +160,9 @@ class UpstageConverter(DocumentConverter[UpstageConfig]):
         elements = result.get("elements", [])
         max_page = result.get("usage", {}).get("pages", 0)
 
-        # Start with the page 1 marker
-        first_page_marker = create_page_break(next_page=1, newline_separators=1).lstrip()
+        # Start with the marker of the first page
+        first_page = page_numbers[0] if page_numbers else 1
+        first_page_marker = create_page_break(next_page=first_page, newline_separators=1).lstrip()
         modified_markdown = first_page_marker + initial_markdown.lstrip()
 
         if max_page > 1 and elements:
@@ -192,7 +195,8 @@ class UpstageConverter(DocumentConverter[UpstageConfig]):
                 found_index = modified_markdown.find(first_element_md, insertion_offset)
 
                 if found_index != -1:
-                    marker = create_page_break(next_page=page_num, newline_separators=1)
+                    next_page = page_numbers[page_num - 1] if page_numbers else page_num
+                    marker = create_page_break(next_page=next_page, newline_separators=1)
                     modified_markdown = (
                         modified_markdown[:found_index] + marker + modified_markdown[found_index:]
                     )

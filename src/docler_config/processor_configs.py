@@ -67,7 +67,9 @@ class LLMProofReaderConfig(BaseProcessorConfig):
         """Get the processor instance."""
         from docler.processors.ai_processor import LLMProofReader
 
-        return LLMProofReader(**self.get_config_fields())
+        fields = self.get_config_fields()
+        fields["chunker"] = self.chunker  # as a config: the dump turns it into a dict
+        return LLMProofReader(**fields)
 
 
 # Union type for processor configs
