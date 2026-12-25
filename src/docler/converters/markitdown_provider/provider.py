@@ -31,30 +31,22 @@ class MarkItDownConverter(DocumentConverter[MarkItDownConfig]):
     NAME = "markitdown"
     REQUIRED_PACKAGES: ClassVar = {"markitdown"}
     SUPPORTED_MIME_TYPES: ClassVar[set[str]] = {
-        # PDFs
         "application/pdf",
         # Office documents
-        "application/msword",
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        "application/vnd.ms-powerpoint",
-        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-        "application/vnd.oasis.opendocument.text",
-        "application/rtf",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",  # .docx
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",  # .pptx
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",  # .xlsx
+        "application/vnd.ms-excel",  # .xls
         # Ebooks and markup
         "application/epub+zip",
         "text/html",
         "text/markdown",
         "text/plain",
+        "text/csv",
         "text/x-rst",
         "text/org",
-        # Images for OCR
-        "image/jpeg",
-        "image/png",
-        "image/tiff",
-        "image/bmp",
-        "image/webp",
-        "image/gif",
     }
+    """What markitdown converts by itself: it has no OCR, images need an LLM client."""
 
     SUPPORTED_PROTOCOLS: ClassVar[set[str]] = {"", "file", "http", "https"}
 

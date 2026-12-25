@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from io import BytesIO
+from pathlib import Path
 import sys
 import types
 from typing import Any, ClassVar
@@ -57,3 +58,31 @@ def test_no_result_is_a_clear_error(fake_markitdown: type[FakeMarkItDown]):
     converter = MarkItDownConverter()
     with pytest.raises(ValueError, match=r"markitdown returned no result"):
         converter._convert_sync(BytesIO(b"# Hello"), "text/markdown")
+
+
+async def test_images_are_refused(fake_markitdown: type[FakeMarkItDown]):
+    # markitdown has no OCR: they gave an empty document.
+    with pytest.raises(ValueError, match="Unsupported MIME type"):
+        await MarkItDownConverter().convert_content(b"PNG", "image/png")
+
+
+RESOURCES = Path(__file__).parents[1] / "src/docler/resources"
+
+
+@pytest.mark.parametrize("name", ["test.docx", "test.pptx", "test.xlsx", "test.xls"])
+async def test_real_markitdown_converts_office_files(name: str):
+    pytest.importorskip("markitdown", minversion="0.1")
+    document = await MarkItDownConverter().convert_file(RESOURCES / name)
+    assert document.content.strip()
+
+
+def test_real_markitdown_has_a_converter_for_each_type():
+    markitdown = pytest.importorskip("markitdown", minversion="0.1")
+    from docler.converters.base import _get_extension_for_mime
+
+    converters = [r.converter for r in markitdown.MarkItDown()._converters]
+    for mime_type in MarkItDownConverter.SUPPORTED_MIME_TYPES:
+        info = markitdown.StreamInfo(
+            mimetype=mime_type, extension=_get_extension_for_mime(mime_type)
+        )
+        assert any(converter.accepts(BytesIO(), info) for converter in converters), mime_type
