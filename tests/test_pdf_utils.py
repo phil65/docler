@@ -1,10 +1,17 @@
 """Tests for PDF utilities with empty password handling."""
 
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 import pytest
 
-from docler.pdf_utils import decrypt_pdf, get_pdf_info, parse_page_range, shift_page_range
+from docler.pdf_utils import (
+    decrypt_pdf,
+    extract_pdf_pages,
+    get_pdf_info,
+    parse_page_range,
+    shift_page_range,
+)
 
 
 class TestPageRangeUtils:
@@ -30,6 +37,21 @@ class TestPageRangeUtils:
 
         with pytest.raises(ValueError, match="Invalid page range format"):
             parse_page_range("1-2-3")
+
+    def test_reversed_page_ranges(self):
+        """Test that ranges ending before they start aren't taken as empty."""
+        with pytest.raises(ValueError, match="Invalid page range format: 1,4-2"):
+            parse_page_range("1,4-2")
+
+        with pytest.raises(ValueError, match="Invalid page range format: 1,4-2"):
+            shift_page_range("1,4-2", shift=-1)
+
+    def test_extract_pages_outside_of_the_document(self):
+        """Test that a page range without any page of the PDF is an error."""
+        data = (Path(__file__).parent / "resources/pdf_sample.pdf").read_bytes()
+        with pytest.raises(ValueError, match="no page of the range 7-9 in 4 page"):
+            extract_pdf_pages(data, "7-9")
+        assert get_pdf_info(extract_pdf_pages(data, "4-9")).page_count == 1
 
     def test_shift_page_range(self):
         """Test shifting page range strings."""
