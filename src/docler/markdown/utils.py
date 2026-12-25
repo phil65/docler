@@ -218,8 +218,9 @@ def get_line_pages(content: str) -> list[int | None]:
 
     Page breaks and blank lines count to the page of the text that follows them.
     """
+    # Lengths are limited: a line with thousands of unfinished comments would take minutes.
     pattern = re.compile(
-        rf'<!--\s*{DEFAULT_PREFIX}:{PAGE_BREAK_TYPE}\s[^>]*"next_page":\s*(\d+)[^>]*-->'
+        rf'<!--\s{{0,9}}{DEFAULT_PREFIX}:{PAGE_BREAK_TYPE}\s[^<>]{{0,200}}"next_page":\s{{0,9}}(\d{{1,9}})[^<>]{{0,200}}-->'
     )
     pages: list[int | None] = []
     page: int | None = None

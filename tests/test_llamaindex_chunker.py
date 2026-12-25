@@ -14,3 +14,10 @@ async def test_fixed_llamaindex_chunks_have_the_chunk_size():
     # About 6 tokens per sentence. It was a chunk for each, with all others in the metadata.
     assert 5 < len(chunks) < 30  # noqa: PLR2004
     assert "window" not in chunks[0].metadata
+
+
+@pytest.mark.parametrize("chunker_type", ["markdown", "token", "fixed", "sentence"])
+async def test_an_empty_document_is_no_error(chunker_type):
+    pytest.importorskip("llama_index.core")
+    chunks = await LlamaIndexChunker(chunker_type=chunker_type).split(Document(content=""))
+    assert all(chunk.page_number is None for chunk in chunks)
