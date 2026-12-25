@@ -38,5 +38,6 @@ def test_images_are_fetched_over_one_client(clients: list[httpx2.Client]):
     assert len(clients) == 1
     assert [i.filename for i in found] == ["img-0.jpg", "img-1.jpg", "img-2.jpg"]
     assert found[0].mime_type == "image/jpg"
+    assert found[0].content == b"/api/parsing/job/j1/result/image/img_0.jpg"
     assert "# One" in parts
     assert "two" in parts

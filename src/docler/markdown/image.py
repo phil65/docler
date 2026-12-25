@@ -5,7 +5,7 @@ from io import BytesIO
 import mimetypes
 from typing import TYPE_CHECKING, Any
 
-from pydantic import Base64Str, Field
+from pydantic import Field, field_serializer, field_validator
 from schemez import MimeType, Schema
 import upath
 import upathtools
@@ -21,8 +21,8 @@ class Image(Schema):
     id: str
     """Internal reference id used in markdown content."""
 
-    content: bytes | Base64Str = Field(repr=False)
-    """Raw image bytes or base64 encoded string."""
+    content: bytes = Field(repr=False)
+    """Raw image bytes. Base64 strings and base64 data URLs are decoded."""
 
     mime_type: MimeType
     """MIME type of the image (e.g. 'image/jpeg', 'image/png')."""
@@ -36,19 +36,28 @@ class Image(Schema):
     metadata: dict[str, Any] = Field(default_factory=dict)
     """Metadata of the image."""
 
+    @field_validator("content", mode="before")
+    @classmethod
+    def _decode_base64(cls, value: Any) -> Any:
+        if not isinstance(value, str):
+            return value
+        data = value.partition(",")[2] if value.startswith("data:") else value
+        try:
+            return base64.b64decode("".join(data.split()), validate=True)
+        except ValueError:
+            return value  # not base64: text such as SVG, stored as UTF-8
+
+    @field_serializer("content", when_used="json")
+    def _encode_base64(self, value: bytes) -> str:
+        return base64.b64encode(value).decode()
+
     def to_base64(self) -> str:
         """Convert image content to base64 string.
 
         Returns:
             Base64 encoded string of the image content.
         """
-        if isinstance(self.content, bytes):
-            return base64.b64encode(self.content).decode()
-        # Handle data URL format (e.g., "data:image/jpeg;base64,...")
-        if isinstance(self.content, str) and self.content.startswith("data:"):
-            return self.content.split(",", 1)[1]
-        # Already a base64 string
-        return self.content
+        return base64.b64encode(self.content).decode()
 
     def to_base64_url(self) -> str:
         """Convert image content to base64 data URL.
@@ -122,20 +131,7 @@ class Image(Schema):
         try:
             from PIL import Image as PILImage
 
-            if isinstance(self.content, str):
-                # Handle data URLs
-                if self.content.startswith("data:"):
-                    # Extract the base64 part after the comma
-                    base64_data = self.content.split(",", 1)[1]
-                    image_data = base64.b64decode(base64_data)
-                else:
-                    # Regular base64 string
-                    image_data = base64.b64decode(self.content)
-            else:
-                image_data = self.content
-
-            # Open the image and get dimensions
-            with PILImage.open(BytesIO(image_data)) as img:
+            with PILImage.open(BytesIO(self.content)) as img:
                 return (img.width, img.height)
         except ImportError, Exception:  # noqa: BLE001
             return None

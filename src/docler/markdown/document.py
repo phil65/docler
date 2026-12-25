@@ -1,6 +1,5 @@
 """Data models for document representation."""
 
-import base64
 import contextlib
 from datetime import datetime
 import mimetypes
@@ -303,12 +302,7 @@ class Document(Schema):
         for image in self.images:
             if image.filename:
                 img_path = dir_path / image.filename
-                if isinstance(image.content, str):
-                    # Decode if base64 string
-                    img_bytes = base64.b64decode(image.to_base64())
-                else:
-                    img_bytes = image.content
-                img_path.write_bytes(img_bytes)
+                img_path.write_bytes(image.content)
 
     async def export_to_markdown_file(
         self,
@@ -341,12 +335,7 @@ class Document(Schema):
             for image in self.images:
                 if image.filename:
                     img_path = md_path.parent / image.filename
-                    if isinstance(image.content, str):
-                        # Decode if base64 string
-                        img_bytes = base64.b64decode(image.to_base64())
-                    else:
-                        img_bytes = image.content
-                    img_path.write_bytes(img_bytes)
+                    img_path.write_bytes(image.content)
 
     def to_markdown(
         self,

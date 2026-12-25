@@ -85,19 +85,13 @@ class AIImageAnnotator[TMetadata: Schema = DefaultImageMetadata](Annotator[AIIma
         Returns:
             Image with added description and metadata
         """
-        import base64
-
         from agentpool import Agent
         from pydantic_ai import BinaryImage
 
         if image.description and image.metadata:
             return image
 
-        if isinstance(image.content, bytes):
-            data = image.content
-        else:
-            data = base64.b64decode(image.content)
-        img_content = BinaryImage(data=data, media_type=image.mime_type)
+        img_content = BinaryImage(data=image.content, media_type=image.mime_type)
         agent = Agent(
             model=self.model,
             system_prompt=self.system_prompt,
