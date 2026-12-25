@@ -51,7 +51,7 @@ class LlamaIndexChunkerConfig(BaseChunkerConfig):
     type: Literal["llamaindex"] = Field(default="llamaindex", init=False)
 
     chunker_type: Literal["sentence", "token", "fixed", "markdown"] = "markdown"
-    """Which LlamaIndex chunker to use."""
+    """Which LlamaIndex chunker to use ("fixed" is the same as "token")."""
 
     chunk_overlap: int = Field(default=200, ge=0)
     """Number of characters to overlap between chunks."""

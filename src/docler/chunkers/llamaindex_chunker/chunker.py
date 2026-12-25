@@ -42,7 +42,7 @@ class LlamaIndexChunker(TextChunker[LlamaIndexChunkerConfig]):
         """Initialize the LlamaIndex chunker.
 
         Args:
-            chunker_type: Which LlamaIndex chunker to use
+            chunker_type: Which LlamaIndex chunker to use ("fixed" is the same as "token")
             chunk_size: Target size of chunks in appropriate units
             chunk_overlap: Overlap between chunks
             include_metadata: Whether to include document metadata in chunks
@@ -71,7 +71,7 @@ class LlamaIndexChunker(TextChunker[LlamaIndexChunkerConfig]):
                 include_metadata=self.include_metadata,
                 include_prev_next_rel=self.include_prev_next_rel,
             )
-        if self.chunker_type == "token":
+        if self.chunker_type in {"token", "fixed"}:
             from llama_index.core.node_parser import TokenTextSplitter
 
             return TokenTextSplitter(
@@ -79,14 +79,6 @@ class LlamaIndexChunker(TextChunker[LlamaIndexChunkerConfig]):
                 chunk_overlap=self.chunk_overlap,
                 include_metadata=self.include_metadata,
                 include_prev_next_rel=self.include_prev_next_rel,
-            )
-        if self.chunker_type == "fixed":
-            from llama_index.core.node_parser import SentenceWindowNodeParser
-
-            return SentenceWindowNodeParser.from_defaults(
-                window_size=self.chunk_size,
-                window_metadata_key="window",
-                original_text_metadata_key="original_text",
             )
         # markdown as default
         from llama_index.core.node_parser import MarkdownNodeParser
