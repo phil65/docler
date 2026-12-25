@@ -1,5 +1,6 @@
 """Document converter using MarkItDown."""
 
+import base64
 from io import BytesIO
 import mimetypes
 import re
@@ -7,7 +8,7 @@ from typing import TYPE_CHECKING, ClassVar
 
 from docler.converters.base import ConverterResult, DocumentConverter
 from docler.log import get_logger
-from docler.markdown import create_page_break
+from docler.markdown import Image, create_image_reference, create_page_break
 from docler.pdf_utils import extract_pdf_pages
 from docler_config.converter_configs import MarkItDownConfig
 
@@ -22,6 +23,37 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
+# The alt text can have [brackets], and a title can follow the URL. Every part ends at the next
+# "[" or "!": matching stays linear for text with many "![".
+EMBEDDED_IMAGE = re.compile(
+    r"!\[((?:[^\[\]]|\[[^\[\]]*\])*)\]"
+    r"\((?i:data):((?i:image)/([\w.+-]+))(?:;[\w.=-]+)*;(?i:base64),([\w+/=-]+)(?:\s+\"[^\"\[]*\")?\)"
+)
+
+
+def extract_images(markdown: str) -> tuple[str, list[Image]]:
+    """Move images embedded as data URLs out of the markdown and link them by file name."""
+    images: list[Image] = []
+
+    def extract(match: Match[str]) -> str:
+        alt_text, mime_type, subtype, data = match.groups()
+        image_id = f"img-{len(images)}"
+        filename = f"{image_id}.{subtype.lower().split('+')[0].removeprefix('x-')}"
+        try:
+            image = Image(
+                id=image_id,
+                content=base64.b64decode(data),
+                mime_type=mime_type.lower(),
+                filename=filename,
+                description=alt_text or None,
+            )
+        except ValueError:  # not an image we can store: leave it as it is
+            return match[0]
+        images.append(image)
+        return create_image_reference(image_id, filename)
+
+    return EMBEDDED_IMAGE.sub(extract, markdown), images
+
 
 class MarkItDownConverter(DocumentConverter[MarkItDownConfig]):
     """Document converter using MarkItDown."""
@@ -31,31 +63,23 @@ class MarkItDownConverter(DocumentConverter[MarkItDownConfig]):
     NAME = "markitdown"
     REQUIRED_PACKAGES: ClassVar = {"markitdown"}
     SUPPORTED_MIME_TYPES: ClassVar[set[str]] = {
-        # PDFs
         "application/pdf",
         # Office documents
-        "application/msword",
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        "application/vnd.ms-powerpoint",
-        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-        "application/vnd.oasis.opendocument.text",
-        "application/rtf",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",  # .docx
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",  # .pptx
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",  # .xlsx
+        "application/vnd.ms-excel",  # .xls
         # Ebooks and markup
         "application/epub+zip",
         "text/html",
         "text/x-org",
         "text/markdown",
         "text/plain",
+        "text/csv",
         "text/x-rst",
         "text/org",
-        # Images for OCR
-        "image/jpeg",
-        "image/png",
-        "image/tiff",
-        "image/bmp",
-        "image/webp",
-        "image/gif",
     }
+    """What markitdown converts by itself: it has no OCR, images need an LLM client."""
 
     SUPPORTED_PROTOCOLS: ClassVar[set[str]] = {"", "file", "http", "https"}
 
@@ -119,7 +143,9 @@ class MarkItDownConverter(DocumentConverter[MarkItDownConfig]):
             slide_pattern = r"<!-- Slide number:\s*(\d+)\s*-->"
             markdown = re.sub(slide_pattern, replace_slide_marker, result.text_content)
 
-            return ConverterResult(content=markdown, title=result.title)
+            markdown, images = extract_images(markdown)
+
+            return ConverterResult(content=markdown, images=images, title=result.title)
 
         except Exception as e:
             msg = f"Failed to convert file: {e}"
