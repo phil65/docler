@@ -40,11 +40,16 @@ async def convert_to_markdown(
     languages: list[SupportedLanguage] | None = None,
     page_range: str | None = None,
 ) -> str:
-    """Convert a PDF to markdown and images.
+    """Convert a document to markdown and images.
+
+    Writes `document.md` and extracted images to `<target_folder>/<source_stem>/`
+    so converting multiple files into the same target folder does not overwrite
+    earlier outputs.
 
     Args:
         source_path: Path to the source document (PDF, powerpoint, images, ...)
-        target_folder: Path where to save the resulting markdown and images
+        target_folder: Base directory under which a subfolder named after the source
+            file stem is created for the resulting markdown and images
         provider: The provider to use for conversion.
         languages: Used languages in the document, if known.
         page_range: 1-based page range, for example "1,4-7,9-10"
@@ -57,17 +62,17 @@ async def convert_to_markdown(
     try:
         target = UPath(target_folder).expanduser()
         source = UPath(source_path).expanduser()
-        target.mkdir(parents=True, exist_ok=True)
         converter = converter_cls(languages=languages, page_range=page_range)
         # await ctx.info(f"Starting conversion for {source_path} using {provider!r}...")
         document = await converter.convert_file(source)
-        # await ctx.info(f"Exporting to {target}...")
-        await document.export_to_directory(target)
-        files_str = "\n- ".join(str(i) for i in target.iterdir())
+        doc_dir = target / (source.stem or "document")
+        # await ctx.info(f"Exporting to {doc_dir}...")
+        await document.export_to_directory(doc_dir)
+        files_str = "\n".join(f"- {i}" for i in sorted(doc_dir.iterdir()))
     except FileNotFoundError as e:
         return f"Error: {e}. Is the path correct? Current cwd is {UPath.cwd()}."
     else:
-        return f"Conversion successful. Files created in {target_folder}:\n{files_str}"
+        return f"Conversion successful. Files created in {doc_dir}:\n{files_str}"
 
 
 if __name__ == "__main__":
