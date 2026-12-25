@@ -47,6 +47,7 @@ dependencies = [
   # "pymupdf>=1.26.1",  # Temporarily disabled in favor of pypdf
   "pypdf",
   # Only add below (Copier)
+  "pyyaml",
   "schemez>=0.0.1",
   "typer>=0.12",
   "upathtools>=0.4.3",
@@ -88,7 +89,7 @@ mcp = ["fastmcp"]
 mistralai = ["mistralai>=3"]
 olmocr = ["olmocr; python_version < '3.15'", "accelerate; python_version < '3.15'"]
 openai = ["openai"]
-server = ["uvicorn", "fastapi"]
+server = ["uvicorn", "fastapi", "python-multipart"]
 token-chunking = ["tiktoken"]
 
 [dependency-groups]
