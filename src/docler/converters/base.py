@@ -5,7 +5,6 @@ import asyncio
 import base64
 from dataclasses import dataclass, field
 from io import BytesIO
-import mimetypes
 import tempfile
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -13,6 +12,7 @@ import anyenv
 from pydantic import BaseModel
 from upathtools import read_path, to_upath
 
+from docler.mime_types import guess_extension, guess_mime_type
 from docler.provider import BaseProvider
 
 
@@ -47,8 +47,7 @@ class ConverterResult:
 
 def _get_extension_for_mime(mime_type: str) -> str:
     """Get file extension for a MIME type."""
-    ext = mimetypes.guess_extension(mime_type)
-    return ext or ".bin"
+    return guess_extension(mime_type) or ".bin"
 
 
 class DocumentConverter[TConfig: BaseModel = Any](BaseProvider[TConfig], ABC):
@@ -166,7 +165,7 @@ class DocumentConverter[TConfig: BaseModel = Any](BaseProvider[TConfig], ABC):
         elif isinstance(content, bytes):
             data = BytesIO(content)
         elif isinstance(content, BytesIO):
-            data = content
+            data = BytesIO(content.getvalue())  # all of it, wherever its position is
         else:
             msg = f"Unsupported content type: {type(content)}"
             raise TypeError(msg)
@@ -186,7 +185,7 @@ class DocumentConverter[TConfig: BaseModel = Any](BaseProvider[TConfig], ABC):
             images=result.images,
             title=result.title or title or "Untitled",
             source_path=source_path or "",
-            mime_type=mime_type,
+            mime_type=mime_type.lower(),  # some registered types have capitals ("macroEnabled")
             metadata=result.metadata or {},
         )
 
@@ -250,7 +249,7 @@ class DocumentConverter[TConfig: BaseModel = Any](BaseProvider[TConfig], ABC):
             msg = f"File not found: {file_path}"
             raise FileNotFoundError(msg)
 
-        mime_type, _ = mimetypes.guess_type(str(path))
+        mime_type = guess_mime_type(str(path))
         if not mime_type:
             msg = f"Could not determine mime type for: {file_path}"
             raise ValueError(msg)

@@ -7,7 +7,11 @@ import anyenv
 import httpx2
 
 from docler.converters.base import ConverterResult, DocumentConverter
-from docler.converters.docling_remote_provider.utils import process_response
+from docler.converters.docling_remote_provider.utils import (
+    PAGE_BREAK,
+    number_page_breaks,
+    process_response,
+)
 from docler.log import get_logger
 from docler_config.converter_configs import DoclingRemoteConfig
 
@@ -169,6 +173,13 @@ class DoclingRemoteConverter(DocumentConverter[DoclingRemoteConfig]):
 
         file_content = data.read()
         form = _form_fields(self.config)
+        pages: list[int] = []
+        if mime_type == "application/pdf":
+            from docler.pdf_utils import get_page_numbers
+
+            pages = await anyenv.run_in_thread(get_page_numbers, file_content, self.page_range)
+            if pages:
+                form["md_page_break_placeholder"] = PAGE_BREAK
         if self.page_range:
             if mime_type == "application/pdf":
                 from docler.converters.docling_provider.utils import to_docling_page_range
@@ -210,10 +221,18 @@ class DoclingRemoteConverter(DocumentConverter[DoclingRemoteConfig]):
                 msg = "No markdown content found in response"
             raise ValueError(msg)
         content, images = process_response(document)
+        if pages:
+            content = number_page_breaks(content, pages)
+        metadata = dict(result.get("timings") or {})
+        if (status := result.get("status", "success")) != "success":
+            # Pages can be missing: `abort_on_error` is off.
+            errors = result.get("errors") or []
+            logger.warning("Docling service returned %s: %s", status, errors)
+            metadata |= {"status": status, "errors": errors}
         return ConverterResult(
             content=content,
             images=images,
-            metadata=result.get("timings", {}),
+            metadata=metadata,
         )
 
 

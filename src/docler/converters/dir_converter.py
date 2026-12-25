@@ -2,12 +2,12 @@
 
 import asyncio
 from dataclasses import dataclass, field
-import mimetypes
 from typing import TYPE_CHECKING
 
 from upathtools import list_files, to_upath
 
 from docler.log import get_logger
+from docler.mime_types import guess_mime_type
 
 
 if TYPE_CHECKING:
@@ -153,10 +153,13 @@ class DirectoryConverter:
         )
         supported_files: list[tuple[str, upath.UPath]] = []
         for file_path in files:
-            mime_type, _ = mimetypes.guess_type(str(file_path))
+            mime_type = guess_mime_type(str(file_path))
+            rel_path = str(file_path.relative_to(base_dir))
             if mime_type and self.converter.supports_mime_type(mime_type):
-                rel_path = str(file_path.relative_to(base_dir))
                 supported_files.append((rel_path, file_path))
+            else:
+                msg = "Skipping %s: %s doesn't convert files of type %s"
+                logger.info(msg, rel_path, self.converter.NAME, mime_type or "unknown")
 
         results: dict[str, Document] = {}
         errors: dict[str, Exception] = {}

@@ -1,12 +1,12 @@
 """API route implementations for Docler."""
 
-import mimetypes
 from typing import TYPE_CHECKING, Any
 
 import anyenv
 from fastapi import HTTPException
 from pydantic import TypeAdapter
 
+from docler.mime_types import guess_mime_type
 from docler.pdf_utils import get_pdf_info
 from docler_api.models import ConvertResponse, ImagesMode, build_response
 from docler_config.chunker_configs import ChunkerConfig
@@ -64,8 +64,8 @@ def parse_client_config[T](adapter: TypeAdapter[T], config: str) -> T:
 
 
 def _mime_type(file: UploadFile) -> str:
-    mime_type, _ = mimetypes.guess_type(file.filename or "")
-    return mime_type or file.content_type or "application/octet-stream"
+    known = guess_mime_type(file.filename or "")
+    return known or file.content_type or "application/octet-stream"
 
 
 async def convert(
@@ -169,7 +169,7 @@ async def get_pdf_metadata(file: UploadFile, pdf_password: str | None = None) ->
     Raises:
         HTTPException: If file is invalid or processing fails
     """
-    if file.content_type != "application/pdf":
+    if _mime_type(file) != "application/pdf":
         raise HTTPException(status_code=400, detail="Only PDF files are supported")
     try:
         content = await file.read()

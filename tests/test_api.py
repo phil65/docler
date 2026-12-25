@@ -176,6 +176,12 @@ async def test_pdf_metadata(client: httpx2.AsyncClient):
     assert response.json()["page_count"] == 4  # noqa: PLR2004
 
 
+async def test_pdf_metadata_looks_at_the_file_name(client: httpx2.AsyncClient):
+    files = {"file": ("sample.pdf", PDF.read_bytes(), "application/octet-stream")}
+    response = await client.post("/v1/pdf/metadata", files=files, headers=AUTH)
+    assert response.status_code == 200, response.text  # noqa: PLR2004
+
+
 async def test_pdf_metadata_rejects_non_pdf(client: httpx2.AsyncClient):
     files = {"file": ("a.txt", b"hi", "text/plain")}
     response = await client.post("/v1/pdf/metadata", files=files, headers=AUTH)

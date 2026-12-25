@@ -8,9 +8,10 @@ from docler.markdown import Image, create_page_break
 IMAGE_TYPES = {"jpg", "jpeg", "png", "gif", "webp", "svg"}
 
 
-def process_response(result: list[Any], api_key: str) -> tuple[list[str], list[Image]]:
-    from llama_index.core.constants import DEFAULT_BASE_URL
-
+def process_response(
+    result: list[Any], api_key: str, base_url: str
+) -> tuple[list[str], list[Image]]:
+    """Get the markdown and images of a job, downloading the images from its server."""
     content_parts: list[str] = []
     images: list[Image] = []
     pages = result[0]["pages"]
@@ -25,7 +26,7 @@ def process_response(result: list[Any], api_key: str) -> tuple[list[str], list[I
             for img in page.get("images", []):
                 id_ = f"img-{len(images)}"
                 asset_name = img["name"]
-                asset_url = f"{DEFAULT_BASE_URL}/api/parsing/job/{job_id}/result/image/{asset_name}"
+                asset_url = f"{base_url}/api/parsing/job/{job_id}/result/image/{asset_name}"
                 response = client.get(asset_url)
                 response.raise_for_status()
                 img_type = "png"

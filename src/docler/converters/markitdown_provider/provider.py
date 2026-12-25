@@ -43,6 +43,7 @@ class MarkItDownConverter(DocumentConverter[MarkItDownConfig]):
         # Ebooks and markup
         "application/epub+zip",
         "text/html",
+        "text/x-org",
         "text/markdown",
         "text/plain",
         "text/x-rst",

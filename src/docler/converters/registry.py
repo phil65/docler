@@ -1,10 +1,10 @@
 """Registry for document converters."""
 
 import logging
-import mimetypes
 from typing import TYPE_CHECKING, Any
 
 from docler.converters.base import DocumentConverter
+from docler.mime_types import guess_mime_type
 
 
 if TYPE_CHECKING:
@@ -72,7 +72,7 @@ class ConverterRegistry:
             Converter instance for this file type, or None if no converter is registered.
         """
         if mime_type is None:
-            mime_type, _ = mimetypes.guess_type(file_path)
+            mime_type = guess_mime_type(file_path)
             if not mime_type:
                 return None
 
@@ -128,7 +128,7 @@ class ConverterRegistry:
         if "/" not in mime_or_extension:
             if not mime_or_extension.startswith("."):
                 mime_or_extension = f".{mime_or_extension}"
-            mime_type, _ = mimetypes.guess_type(f"dummy{mime_or_extension}")
+            mime_type = guess_mime_type(f"dummy{mime_or_extension}")
             if mime_type:
                 mime_or_extension = mime_type
         self._preferences[mime_or_extension] = converter_name

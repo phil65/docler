@@ -314,6 +314,8 @@ Content from page 1...
 More content from page 2...
 ```
 
+MarkItDown marks the slides of presentations, but not the pages of PDFs.
+
 ## Environment Variables
 
 Configure API keys via environment variables:

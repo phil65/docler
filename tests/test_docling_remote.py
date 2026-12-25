@@ -16,6 +16,8 @@ from pypdf import PdfReader
 import pytest
 
 from docler.converters.docling_remote_provider import provider
+from docler.converters.docling_remote_provider.utils import PAGE_BREAK
+from docler.markdown import PAGE_BREAK_TYPE, parse_metadata_comments, split_markdown_by_page
 from docler_config.converter_configs import DoclingRemoteConfig
 
 
@@ -105,7 +107,7 @@ async def test_posts_v1_form_fields_and_parses_markdown_and_images(seen: list[di
     assert request["ocr_lang"] == ["en"]
     assert request["page_range"] is None
     assert request["authorization"] == "Bearer secret"
-    assert result.content.startswith("# Title")
+    assert "# Title" in result.content
     assert "data:image" not in result.content
     assert len(result.images) == 1
     assert result.images[0].content == base64.b64decode(PNG)
@@ -139,6 +141,60 @@ async def test_non_contiguous_page_range_cuts_pages_locally(seen: list[dict[str,
     await converter._convert_async(io.BytesIO(PDF.read_bytes()), "application/pdf")
     assert seen[-1]["page_range"] is None
     assert seen[-1]["pages"] == 2  # noqa: PLR2004
+
+
+def _answer(monkeypatch: pytest.MonkeyPatch, **result: Any) -> list[str]:
+    """Let docling-serve answer with this result; returns the bodies of the requests."""
+    bodies: list[str] = []
+
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        bodies.append(request.read().decode("latin-1"))
+        return httpx2.Response(200, json=result)
+
+    real_client = httpx2.AsyncClient
+    transport = httpx2.MockTransport(handle)
+    monkeypatch.setattr(
+        provider.httpx2, "AsyncClient", lambda **kwargs: real_client(transport=transport, **kwargs)
+    )
+    return bodies
+
+
+async def test_missing_pages_are_reported(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    errors = [{"component_type": "pipeline", "module_name": "x", "error_message": "page 2 failed"}]
+    document = {"md_content": "one"}
+    _answer(monkeypatch, document=document, status="partial_success", errors=errors)
+    converter = provider.DoclingRemoteConverter()
+    result = await converter._convert_async(io.BytesIO(PDF.read_bytes()), "application/pdf")
+    assert result.metadata == {"status": "partial_success", "errors": errors}
+    assert "page 2 failed" in caplog.text
+
+
+# docling writes the placeholder between the pages with text, as its own paragraph.
+@pytest.mark.parametrize(
+    ("page_range", "texts", "numbers"),
+    [
+        (None, "abcd", [1, 2, 3, 4]),
+        ("2-3", "bc", [2, 3]),
+        ("4,2", "bd", [2, 4]),
+        ("3", "c", [3]),
+        (None, "abd", []),  # one page has no text: which one is unknown
+    ],
+)
+async def test_page_breaks_are_numbered(
+    monkeypatch: pytest.MonkeyPatch, page_range: str | None, texts: str, numbers: list[int]
+):
+    text = f"\n\n{PAGE_BREAK}\n\n".join(texts)
+    bodies = _answer(monkeypatch, document={"md_content": text}, status="success")
+    converter = provider.DoclingRemoteConverter(page_range=page_range)
+    result = await converter._convert_async(io.BytesIO(PDF.read_bytes()), "application/pdf")
+    assert PAGE_BREAK in bodies[0]
+    assert PAGE_BREAK not in result.content
+    breaks = parse_metadata_comments(result.content, PAGE_BREAK_TYPE)
+    assert [page["next_page"] for page in breaks] == numbers
+    pages = split_markdown_by_page(result.content)
+    assert [page.strip() for page in pages] == (["", *texts] if numbers else ["\n\n".join(texts)])
 
 
 async def test_failed_conversion_reports_errors(monkeypatch: pytest.MonkeyPatch):

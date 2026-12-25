@@ -28,7 +28,7 @@ def parse_page_range(page_range: PageRangeString, shift: int = 0) -> set[int]:
         Set of page numbers (shifted by specified amount)
 
     Raises:
-        ValueError: If the page range format is invalid.
+        ValueError: If the page range format is invalid or a range ends before it starts.
     """
     if shift:
         page_range = shift_page_range(page_range, shift)
@@ -38,6 +38,8 @@ def parse_page_range(page_range: PageRangeString, shift: int = 0) -> set[int]:
         for part in page_range.split(","):
             if "-" in part:
                 start, end = map(int, part.split("-"))
+                if end < start:
+                    raise ValueError  # noqa: TRY301
                 pages.update(range(start, end + 1))
             else:
                 pages.add(int(part))
@@ -59,7 +61,7 @@ def shift_page_range(page_range: PageRangeString, shift: int = 0) -> PageRangeSt
         Shifted page range string
 
     Raises:
-        ValueError: If the page range format is invalid
+        ValueError: If the page range format is invalid or a range ends before it starts
     """
     parts = []
     try:
@@ -69,6 +71,8 @@ def shift_page_range(page_range: PageRangeString, shift: int = 0) -> PageRangeSt
                 if start + shift < 0 or end + shift < 0:
                     msg = f"Invalid shift {shift} for page range {page_range}"
                     raise ValueError(msg)  # noqa: TRY301
+                if end < start:
+                    raise ValueError  # noqa: TRY301
                 parts.append(f"{start + shift}-{end + shift}")
             else:
                 page = int(part)
@@ -179,8 +183,8 @@ def extract_pdf_pages(
         New PDF containing only specified pages, in document order, as bytes
 
     Raises:
-        ValueError: If page range is invalid, PDF data cannot be processed,
-                    or decryption fails
+        ValueError: If page range is invalid or has none of the PDF's pages,
+                    PDF data cannot be processed, or decryption fails
     """
     with io.BytesIO(data) as pdf_io, io.BytesIO() as output:
         try:
@@ -205,6 +209,9 @@ def extract_pdf_pages(
             for i in sorted(pages):
                 if 0 <= i < len(reader.pages):
                     writer.add_page(reader.pages[i])
+            if page_range and not writer.pages:
+                msg = f"no page of the range {page_range} in {len(reader.pages)} page(s)"
+                raise ValueError(msg)  # noqa: TRY301
             writer.write(output)
             return output.getvalue()
         except Exception as e:
@@ -212,6 +219,24 @@ def extract_pdf_pages(
                 raise
             msg = f"Failed to extract pages from PDF: {e}"
             raise ValueError(msg) from e
+
+
+def get_page_numbers(data: bytes, page_range: PageRangeString | None = None) -> list[int]:
+    """Get the numbers (1-based) of the pages of a PDF that are in a page range.
+
+    Args:
+        data: PDF file content as bytes
+        page_range: String like "1-5,7,9-11" or None for all pages. 1-based.
+
+    Returns:
+        Page numbers in document order, empty if pypdf can't read the PDF
+    """
+    selected = parse_page_range(page_range) if page_range else None
+    try:
+        count = len(PdfReader(io.BytesIO(data)).pages)
+    except Exception:  # noqa: BLE001
+        return []
+    return [i for i in range(1, count + 1) if selected is None or i in selected]
 
 
 def get_pdf_info(data: bytes, password: str | None = None) -> PageMetadata:
