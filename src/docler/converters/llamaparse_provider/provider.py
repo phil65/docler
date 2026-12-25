@@ -54,6 +54,7 @@ class LlamaParseConverter(DocumentConverter[LlamaParseConfig]):
         "text/markdown",
         "text/plain",  # .txt
         "text/rtf",  # .rtf
+        "application/rtf",  # .rtf
         "text/csv",  # .csv
         "text/tab-separated-values",  # .tsv
         "application/xml",  # .xml
@@ -106,7 +107,9 @@ class LlamaParseConverter(DocumentConverter[LlamaParseConfig]):
         """
         super().__init__(languages=languages, page_range=page_range)
         self.api_key = api_key or get_api_key("LLAMAPARSE_API_KEY")
-        self.language = self.languages[0] if self.languages else None
+        # LlamaParse has its own code for (simplified) Chinese.
+        codes = ["ch_sim" if language == "zh" else language for language in self.languages or []]
+        self.language = codes[0] if codes else None
         self.adaptive_long_table = adaptive_long_table
         self.parse_mode = parse_mode
         self.tier = tier
@@ -159,7 +162,7 @@ class LlamaParseConverter(DocumentConverter[LlamaParseConfig]):
                 # llama_parse logs API errors and returns an empty list instead of raising.
                 msg = "LlamaParse returned no result (the API rejected the job; see logs)"
                 raise ConverterError(msg)
-            content_parts, images = process_response(result, self.api_key)
+            content_parts, images = process_response(result, self.api_key, parser.base_url)
             return ConverterResult(content="\n\n".join(content_parts), images=images)
         finally:
             tmp.close()

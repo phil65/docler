@@ -30,6 +30,34 @@ class RecordingConverter(DocumentConverter):
         return ConverterResult(content="ok")
 
 
+class TextConverter(DocumentConverter):
+    NAME = "test_plain_text"
+    SUPPORTED_MIME_TYPES: ClassVar[set[str]] = {
+        "text/plain",
+        "application/vnd.ms-excel.sheet.macroEnabled.12",
+    }
+
+    def __init__(self) -> None:  # without `languages`: keeps it out of the default registry
+        super().__init__()
+
+    async def _convert_async(self, data: io.BytesIO, mime_type: MimeType) -> ConverterResult:
+        return ConverterResult(content=data.read().decode())
+
+
+async def test_buffers_are_read_from_the_start():
+    buffer = io.BytesIO()
+    buffer.write(b"some text")
+    document = await TextConverter().convert_content(buffer, "text/plain")
+    assert document.content == "some text"
+    assert buffer.tell() == len(b"some text")
+
+
+async def test_mime_types_with_capitals():
+    mime_type = "application/vnd.ms-excel.sheet.macroEnabled.12"
+    document = await TextConverter().convert_content(b"x", mime_type)
+    assert document.mime_type == mime_type.lower()
+
+
 @pytest.fixture
 def encrypted_pdf(resources_dir: Path) -> bytes:
     writer = PdfWriter(clone_from=resources_dir / "pdf_sample.pdf")

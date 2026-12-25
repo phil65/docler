@@ -1,3 +1,5 @@
+import mimetypes
+from pathlib import PurePath
 from typing import TYPE_CHECKING, Final
 
 
@@ -130,9 +132,12 @@ EXT_TO_MIME_TYPE: Final[Mapping[str, str]] = {
     ".xlsm": EXCEL_MACRO_MIME_TYPE,
     ".xlsb": EXCEL_BINARY_2007_MIME_TYPE,
     ".xlam": EXCEL_ADDON_MIME_TYPE,
-    ".xla": EXCEL_TEMPLATE_MIME_TYPE,
+    ".xla": EXCEL_BINARY_MIME_TYPE,
     ".ods": OPENDOC_SPREADSHEET_MIME_TYPE,
     ".pptx": POWER_POINT_MIME_TYPE,
+    ".pptm": "application/vnd.ms-powerpoint.presentation.macroEnabled.12",
+    ".ppt": "application/vnd.ms-powerpoint",
+    ".odp": "application/vnd.oasis.opendocument.presentation",
     ".bmp": "image/bmp",
     ".gif": "image/gif",
     ".jpg": "image/jpeg",
@@ -157,10 +162,16 @@ EXT_TO_MIME_TYPE: Final[Mapping[str, str]] = {
     ".rtf": "application/rtf",
     ".odt": "application/vnd.oasis.opendocument.text",
     ".docx": DOCX_MIME_TYPE,
+    ".docm": "application/vnd.ms-word.document.macroEnabled.12",
     ".doc": "application/msword",
     ".bib": "application/x-bibtex",
     ".ipynb": "application/x-ipynb+json",
     ".tex": "application/x-latex",
+    ".xml": "application/xml",
+    ".adoc": "text/asciidoc",
+    ".asciidoc": "text/asciidoc",
+    ".wav": "audio/wav",
+    ".m4a": "audio/m4a",
 }
 
 SUPPORTED_MIME_TYPES: Final[set[str]] = (
@@ -170,3 +181,21 @@ SUPPORTED_MIME_TYPES: Final[set[str]] = (
     | SPREADSHEET_MIME_TYPES
     | {PDF_MIME_TYPE, POWER_POINT_MIME_TYPE, HTML_MIME_TYPE}
 )
+
+
+def guess_mime_type(path: str) -> str | None:
+    """Guess the MIME type of a file by its name.
+
+    Prefers the names the converters use: those of `mimetypes` differ for some types, and
+    depend on the system.
+    """
+    extension = PurePath(path).suffix.lower()
+    return EXT_TO_MIME_TYPE.get(extension) or mimetypes.guess_type(path)[0]
+
+
+def guess_extension(mime_type: str) -> str | None:
+    """Guess the file extension (like ".pdf") for a MIME type."""
+    if mime_type == "text/rtf":  # another name for application/rtf
+        return ".rtf"
+    known = (ext for ext, known_type in EXT_TO_MIME_TYPE.items() if known_type == mime_type)
+    return next(known, None) or mimetypes.guess_extension(mime_type)
