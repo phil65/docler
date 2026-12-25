@@ -14,8 +14,13 @@ from docler.converters.base import DocumentConverter
 from docler.markdown import Document, Image, create_image_reference
 from docler_api.main import create_app
 from docler_api.settings import ApiSettings, check_bind
-from docler_config.chunker_configs import BaseChunkerConfig
-from docler_config.converter_configs import BaseConverterConfig, UpstageConfig
+from docler_config.chunker_configs import BaseChunkerConfig, MarkdownChunkerConfig
+from docler_config.converter_configs import (
+    AggregatedConverterConfig,
+    BaseConverterConfig,
+    UpstageConfig,
+)
+from docler_config.provider import ProviderConfig
 
 
 if TYPE_CHECKING:
@@ -280,6 +285,10 @@ async def test_convert_accepts_config_fields(
     assert [c.NAME for c in sent] == [expected]
 
 
+def _env_name(config: type[ProviderConfig], field: str) -> str:
+    return f"{config.model_config.get('env_prefix') or ''}{field}"
+
+
 @pytest.mark.parametrize(
     ("variable", "value", "config", "chunker", "field"),
     [
@@ -291,7 +300,13 @@ async def test_convert_accepts_config_fields(
             None,
             "additional_features",
         ),
-        ("CONVERTERS", '[{"type": "env-value"}]', {"type": "aggregated"}, None, "converters"),
+        (
+            _env_name(AggregatedConverterConfig, "CONVERTERS"),
+            '[{"type": "env-value"}]',
+            {"type": "aggregated"},
+            None,
+            "converters",
+        ),
         (
             "UPSTAGE_OCR",
             "env-value",
@@ -299,7 +314,13 @@ async def test_convert_accepts_config_fields(
             None,
             "ocr",
         ),
-        ("CHUNK_OVERLAP", "77777", {"type": "upstage"}, {"type": "markdown"}, "chunk_overlap"),
+        (
+            _env_name(MarkdownChunkerConfig, "CHUNK_OVERLAP"),
+            "77777",
+            {"type": "upstage"},
+            {"type": "markdown"},
+            "chunk_overlap",
+        ),
     ],
 )
 async def test_config_errors_leave_out_server_values(
@@ -569,7 +590,6 @@ def test_server_only_fields_cover_every_url_field():
     from pydantic_settings import BaseSettings
 
     from docler_api.routes import SERVER_ONLY_FIELDS
-    from docler_config.provider import ProviderConfig
 
     def subclasses(cls: type) -> list[type]:
         return [cls, *(k for sub in cls.__subclasses__() for k in subclasses(sub))]

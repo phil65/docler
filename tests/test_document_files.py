@@ -38,6 +38,13 @@ async def test_images_outside_of_the_folder_are_not_loaded(folder: Path, name: s
     assert doc.to_markdown(inline_images=True) == text
 
 
+@pytest.mark.parametrize("name", ["%2E%2E/notes.txt", "..%2Fnotes.txt", '../notes.txt "title"'])
+async def test_encoded_names_do_not_lead_out_of_the_folder(folder: Path, name: str):
+    (folder / "document.md").write_text(f"![a]({name})")
+    doc = await Document.from_directory(folder)
+    assert b"private" not in [image.content for image in doc.images]
+
+
 async def test_symlinks_out_of_the_folder_are_not_loaded(folder: Path):
     try:
         (folder / "a.png").symlink_to(folder.parent / "notes.txt")
