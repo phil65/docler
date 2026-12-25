@@ -151,7 +151,7 @@ converter = DoclingConverter(ocr_engine="rapid_ocr", image_scale=2.0)
 #### Docling Remote
 
 ```python
-from docler.converters.docling_remote_provider import DoclingRemoteConverter
+from docler import DoclingRemoteConverter
 
 # docling-serve >= 1.0 (its `/v1` API)
 converter = DoclingRemoteConverter(endpoint="http://localhost:5001", ocr_engine="rapid_ocr")

@@ -2,7 +2,7 @@
 
 from contextlib import AsyncExitStack
 import importlib.util
-from typing import TYPE_CHECKING, Any, ClassVar, Self
+from typing import TYPE_CHECKING, Any, ClassVar, Self, cast
 
 from pydantic import BaseModel
 
@@ -51,7 +51,7 @@ class BaseProvider[TConfig: BaseModel]:
     @classmethod
     def from_config(cls, config: TConfig) -> BaseProvider[TConfig]:
         """Create an instance of the provider from a configuration object."""
-        raise NotImplementedError
+        return cast("ProviderConfig", config).get_provider()
 
     def to_config(self) -> TConfig:
         """Extract configuration from the provider instance."""

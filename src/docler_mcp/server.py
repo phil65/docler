@@ -10,6 +10,7 @@ from docler.converters.base import DocumentConverter
 
 ConverterShorthand = Literal[
     "docling",
+    "docling_remote",
     "marker",
     "mistral",
     "llamaparse",

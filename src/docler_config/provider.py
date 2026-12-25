@@ -22,7 +22,7 @@ class ProviderConfig(BaseSettings):
     @classmethod
     def resolve_type(cls, name: str) -> type[Self]:  # type: ignore
         """Get a the config class of given type."""
-        return next(kls for kls in cls.__subclasses__() if kls.type == name)
+        return next(kls for kls in cls.__subclasses__() if kls.model_fields["type"].default == name)
 
     @field_serializer("*", when_used="json-unless-none")
     def serialize_special_types(self, v: Any, _info: Any) -> Any:

@@ -4,8 +4,10 @@ from pydantic import ValidationError
 from pydantic_core import PydanticUndefined
 import pytest
 
+from docler.converters.llamaparse_provider import LlamaParseConverter
 from docler_config.converter_configs import (
     AzureConfig,
+    BaseConverterConfig,
     LlamaParseConfig,
     LLMConverterConfig,
     MarkItDownConfig,
@@ -81,3 +83,14 @@ def test_languages_keep_their_order():
     for cls in (LlamaParseConfig, AzureConfig, MarkItDownConfig):
         for languages in orders:
             assert cls(languages=languages).get_config_fields()["languages"] == languages  # ty: ignore[invalid-argument-type]
+
+
+def test_config_class_by_type():
+    assert BaseConverterConfig.resolve_type("azure") is AzureConfig
+
+
+def test_converter_from_config():
+    config = LlamaParseConfig(api_key="key", html_tables=True)  # ty: ignore[invalid-argument-type]
+    converter = LlamaParseConverter.from_config(config)
+    assert isinstance(converter, LlamaParseConverter)
+    assert converter.html_tables
