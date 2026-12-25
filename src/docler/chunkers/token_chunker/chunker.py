@@ -3,6 +3,8 @@
 import functools
 from typing import TYPE_CHECKING, Any, ClassVar
 
+import anyenv
+
 from docler.chunkers.base import TextChunker
 from docler.log import get_logger
 from docler.markdown import TextChunk
@@ -89,7 +91,13 @@ class TokenAwareChunker(TextChunker[TokenAwareChunkerConfig]):
         Returns:
             List of text chunks
         """
+        # Tokenizing a large document takes a while: keep it off the event loop.
+        return await anyenv.run_in_thread(self._split, doc, extra_metadata)
+
+    def _split(self, doc: Document, extra_metadata: dict[str, Any] | None) -> list[TextChunk]:
         lines = doc.content.splitlines()
+        # Added up, these are close to the tokens of the joined lines.
+        line_tokens = [count_tokens(f"{line}\n", self.model) for line in lines]
         chunks: list[TextChunk] = []
         chunk_index = 0
         start_idx = 0
@@ -97,24 +105,8 @@ class TokenAwareChunker(TextChunker[TokenAwareChunkerConfig]):
 
         # Process until we've gone through all lines
         while start_idx < len(lines):
-            # Start with up to 100 lines, halved while they exceed the token limit
-            # (a single line over the limit still becomes a chunk of its own).
-            end_idx = min(start_idx + 100, len(lines))
+            end_idx, token_count = self._find_end(lines, line_tokens, start_idx)
             current_chunk = "\n".join(lines[start_idx:end_idx])
-            token_count = count_tokens(current_chunk, self.model)
-            while token_count > self.max_tokens_per_chunk and end_idx - start_idx > 1:
-                end_idx = start_idx + (end_idx - start_idx) // 2
-                current_chunk = "\n".join(lines[start_idx:end_idx])
-                token_count = count_tokens(current_chunk, self.model)
-
-            # Keep adding lines while the chunk stays within the token limit
-            while end_idx < len(lines):
-                candidate = "\n".join(lines[start_idx : end_idx + 1])
-                candidate_count = count_tokens(candidate, self.model)
-                if candidate_count > self.max_tokens_per_chunk:
-                    break
-                end_idx += 1
-                current_chunk, token_count = candidate, candidate_count
 
             # Find images relevant to this chunk
             chunk_images = [
@@ -149,6 +141,34 @@ class TokenAwareChunker(TextChunker[TokenAwareChunkerConfig]):
             start_idx = end_idx - overlap
 
         return chunks
+
+    def _find_end(self, lines: list[str], line_tokens: list[int], start: int) -> tuple[int, int]:
+        """Find the longest chunk from a line on that stays within the token limit.
+
+        A single line over the limit still becomes a chunk of its own.
+
+        Returns:
+            Tuple of (index after the last line, token count)
+        """
+        end = start + 1
+        tokens = count_tokens(lines[start], self.model)
+        while end < len(lines):
+            # Add as many lines as should fit (at least one), then count the whole chunk.
+            new_end, estimate = end + 1, tokens + line_tokens[end]
+            while (
+                new_end < len(lines)
+                and estimate + line_tokens[new_end] <= self.max_tokens_per_chunk
+            ):
+                estimate += line_tokens[new_end]
+                new_end += 1
+            new_tokens = count_tokens("\n".join(lines[start:new_end]), self.model)
+            while new_tokens > self.max_tokens_per_chunk and new_end > end:
+                new_end -= max(1, (new_end - end) // 2)
+                new_tokens = count_tokens("\n".join(lines[start:new_end]), self.model)
+            if new_end == end:
+                break
+            end, tokens = new_end, new_tokens
+        return end, tokens
 
 
 if __name__ == "__main__":
