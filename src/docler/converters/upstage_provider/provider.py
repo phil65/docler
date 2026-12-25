@@ -172,37 +172,53 @@ class UpstageConverter(DocumentConverter[UpstageConfig]):
                 if page_num is not None:
                     elements_by_page[page_num].append(element)
 
-            for page_num in elements_by_page:  # noqa: PLC0206
-                elements_by_page[page_num].sort(key=lambda x: x.get("id", 0))
+            for page_elements in elements_by_page.values():
+                page_elements.sort(key=lambda x: x.get("id", 0))
 
             insertion_offset = len(first_page_marker)  # Search after the page 1 marker
-            for page_num in range(2, max_page + 1):
-                if page_num not in elements_by_page or not elements_by_page[page_num]:
+            for page_num in range(1, max_page + 1):
+                page_elements = elements_by_page.get(page_num)
+                if not page_elements:
                     continue
 
-                # Find the first non-empty markdown content for the anchor
-                first_element_md = ""
-                for elem in elements_by_page[page_num]:
-                    first_element_md = elem.get("content", {}).get("markdown", "")
-                    if first_element_md:
-                        break
-                if not first_element_md:
-                    msg = "Could not find non-empty element md anchor for page %d"
-                    self.logger.warning(msg, page_num)
-                    continue
+                page_break_inserted = page_num == 1
+                has_non_empty = False
+                for elem in page_elements:
+                    elem_md = elem.get("content", {}).get("markdown", "")
+                    if not elem_md:
+                        continue
+                    has_non_empty = True
+                    found_index = modified_markdown.find(elem_md, insertion_offset)
+                    if found_index == -1 and insertion_offset == len(first_page_marker):
+                        stripped_md = elem_md.lstrip()
+                        if stripped_md:
+                            found_index = modified_markdown.find(stripped_md, insertion_offset)
+                            elem_md = stripped_md
+                    if found_index == -1:
+                        continue
 
-                # Find the position using the offset
-                found_index = modified_markdown.find(first_element_md, insertion_offset)
+                    if not page_break_inserted:
+                        next_page = (
+                            page_numbers[page_num - 1]
+                            if page_num <= len(page_numbers)
+                            else page_num
+                        )
+                        marker = create_page_break(next_page=next_page, newline_separators=1)
+                        modified_markdown = (
+                            modified_markdown[:found_index]
+                            + marker
+                            + modified_markdown[found_index:]
+                        )
+                        insertion_offset = found_index + len(marker) + len(elem_md)
+                        page_break_inserted = True
+                    else:
+                        insertion_offset = found_index + len(elem_md)
 
-                if found_index != -1:
-                    next_page = page_numbers[page_num - 1] if page_numbers else page_num
-                    marker = create_page_break(next_page=next_page, newline_separators=1)
-                    modified_markdown = (
-                        modified_markdown[:found_index] + marker + modified_markdown[found_index:]
-                    )
-                    insertion_offset = found_index + len(marker) + len(first_element_md)
-                else:
-                    msg = "Could not find insertion point for page break before page %d"
+                if not page_break_inserted:
+                    if not has_non_empty:
+                        msg = "Could not find non-empty element md anchor for page %d"
+                    else:
+                        msg = "Could not find insertion point for page break before page %d"
                     self.logger.warning(msg, page_num)
 
         images: list[Image] = []

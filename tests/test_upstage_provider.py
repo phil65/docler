@@ -77,3 +77,50 @@ async def test_page_range_does_not_apply_to_images(requests: list[httpx2.Request
     converter = UpstageConverter(api_key="k", page_range="1-5")
     await converter.convert_content(b"an image", "image/png")
     assert b"an image" in requests[0].read()
+
+
+@pytest.mark.parametrize(
+    ("pages", "expected_pages"),
+    [
+        (
+            {
+                1: ["ACME Report", "body 1"],
+                2: ["ACME Report", "body 2"],
+                3: ["ACME Report", "body 3"],
+            },
+            ["ACME Report\n\nbody 1", "ACME Report\n\nbody 2", "ACME Report\n\nbody 3"],
+        ),
+        (
+            {1: ["body 1", PLACEHOLDER, "rest of 1"], 2: [PLACEHOLDER, "body 2"]},
+            [f"body 1\n\n{PLACEHOLDER}\n\nrest of 1", f"{PLACEHOLDER}\n\nbody 2"],
+        ),
+        (
+            {1: ["The year at ACME", "more"], 2: ["The year", "body 2"]},
+            ["The year at ACME\n\nmore", "The year\n\nbody 2"],
+        ),
+    ],
+    ids=["running-header", "figure-placeholder", "substring-anchor"],
+)
+async def test_page_breaks_stay_after_previous_page_elements(
+    pages: dict[int, list[str]],
+    expected_pages: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from docler.markdown.utils import split_markdown_by_page
+
+    elements = [
+        {"id": i, "page": page, "category": "paragraph", "content": {"markdown": md}}
+        for i, (page, md) in enumerate((p, md) for p, mds in pages.items() for md in mds)
+    ]
+    body = {
+        "content": {"markdown": "\n\n".join(e["content"]["markdown"] for e in elements)},
+        "elements": elements,
+        "usage": {"pages": len(pages)},
+    }
+    real_client = httpx2.Client
+    transport = httpx2.MockTransport(lambda _: httpx2.Response(200, json=body))
+    monkeypatch.setattr(httpx2, "Client", lambda **kw: real_client(transport=transport, **kw))
+
+    doc = await UpstageConverter(api_key="k").convert_content(b"%PDF", "application/pdf")
+    split_pages = [p.strip() for p in split_markdown_by_page(doc.content)[1:]]
+    assert split_pages == expected_pages
