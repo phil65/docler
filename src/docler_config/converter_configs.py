@@ -151,6 +151,8 @@ class MarkItDownConfig(BaseConverterConfig):
     languages: list[SupportedLanguage] = Field(default_factory=default_languages)
     """List of supported languages for the converter."""
 
+    model_config = SettingsConfigDict(env_prefix="DOCLER_MARKITDOWN_")
+
     def get_provider(self) -> DocumentConverter:
         """Get the converter instance."""
         from docler.converters.markitdown_provider import MarkItDownConverter
@@ -205,6 +207,8 @@ class LLMConverterConfig(BaseConverterConfig):
 
     user_prompt: str = LLM_USER_PROMPT
     """Custom prompt for the conversion task."""
+
+    model_config = SettingsConfigDict(env_prefix="DOCLER_LLM_")
 
     def get_provider(self) -> DocumentConverter:
         """Get the converter instance."""
@@ -322,6 +326,8 @@ class MarkerConfig(BaseConverterConfig):
     llm_provider: MarkerLLMProvider | None = None
     """Language model provider to use for OCR."""
 
+    model_config = SettingsConfigDict(env_prefix="DOCLER_MARKER_")
+
     def get_provider(self) -> DocumentConverter:
         """Get the converter instance."""
         from docler.converters.marker_provider import MarkerConverter
@@ -431,6 +437,8 @@ class AggregatedConverterConfig(BaseConverterConfig):
 
     mime_preferences: dict[str, str] = Field(default_factory=dict)
     """Mapping of MIME types or extensions to preferred converter names."""
+
+    model_config = SettingsConfigDict(env_prefix="DOCLER_AGGREGATED_")
 
     def get_provider(self) -> DocumentConverter:
         """Get the converter instance."""

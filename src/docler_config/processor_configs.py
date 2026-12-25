@@ -3,6 +3,7 @@
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from pydantic import Field
+from pydantic_settings import SettingsConfigDict
 from schemez import ModelIdentifier  # noqa: TC002
 
 from docler_config.chunker_configs import ChunkerConfig  # noqa: TC001
@@ -62,6 +63,8 @@ class LLMProofReaderConfig(BaseProcessorConfig):
 
     add_metadata_only: bool = False
     """If True, only add metadata without modifying content."""
+
+    model_config = SettingsConfigDict(env_prefix="DOCLER_PROOF_READER_")
 
     def get_provider(self) -> DocumentProcessor[Any]:
         """Get the processor instance."""

@@ -330,6 +330,9 @@ export DATALAB_API_KEY="your-key"
 LLM-based components (`LLMConverter`, `AIChunker`, annotators) use the usual provider
 variables of pydantic-ai, e.g. `OPENAI_API_KEY` or `GEMINI_API_KEY`.
 
+The other fields of a config can be set the same way, with the prefix of its class (`env_prefix`
+in its `model_config`), e.g. `MISTRAL_PAGE_RANGE` or `DOCLER_LLM_MODEL`.
+
 ## Contributing
 
 Contributions are welcome. See [AGENTS.md](https://github.com/phil65/docler/blob/main/AGENTS.md) for the project layout and dev commands.

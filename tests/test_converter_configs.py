@@ -1,12 +1,17 @@
 """Converter configs read their own provider's env vars."""
 
-from typing import TYPE_CHECKING
+from pydantic import ValidationError
+from pydantic_core import PydanticUndefined
+import pytest
 
-from docler_config.converter_configs import AzureConfig, LlamaParseConfig, MarkItDownConfig
-
-
-if TYPE_CHECKING:
-    import pytest
+from docler_config.converter_configs import (
+    AzureConfig,
+    LlamaParseConfig,
+    LLMConverterConfig,
+    MarkItDownConfig,
+)
+import docler_config.processor_configs  # noqa: F401  # all config classes, with annotators
+from docler_config.provider import ProviderConfig
 
 
 def test_azure_config_reads_azure_env(monkeypatch: pytest.MonkeyPatch):
@@ -36,6 +41,38 @@ def test_azure_config_explicit_values(monkeypatch: pytest.MonkeyPatch):
     fields = config.get_config_fields()
     assert fields["api_key"] == "explicit"
     assert fields["endpoint"] == "https://e.example"
+
+
+def _config_classes(cls: type[ProviderConfig] = ProviderConfig) -> list[type[ProviderConfig]]:
+    subclasses = [c for sub in cls.__subclasses__() for c in (sub, *_config_classes(sub))]
+    return [c for c in subclasses if c.model_fields["type"].default is not PydanticUndefined]
+
+
+def _create(cls: type[ProviderConfig]) -> ProviderConfig | str:
+    try:
+        return cls()
+    except ValidationError as e:  # AiChunkerConfig refuses its own default model
+        return str(e)
+
+
+@pytest.mark.parametrize("cls", _config_classes(), ids=lambda cls: cls.__name__)
+def test_configs_ignore_general_env_names(
+    cls: type[ProviderConfig], monkeypatch: pytest.MonkeyPatch
+):
+    # TYPE, MODEL, LANGUAGES, ... are common names in CI jobs and containers.
+    config = _create(cls)
+    for name in cls.model_fields:
+        monkeypatch.setenv(name.upper(), "something-else")
+    assert _create(cls) == config
+    prefixes = [c.model_config.get("env_prefix") for c in _config_classes()]
+    assert prefixes.count(cls.model_config.get("env_prefix")) == 1
+
+
+def test_config_fields_are_read_with_the_prefix(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("DOCLER_LLM_MODEL", "test")
+    monkeypatch.setenv("DOCLER_MARKITDOWN_LANGUAGES", '["de"]')
+    assert LLMConverterConfig().model == "test"
+    assert MarkItDownConfig().languages == ["de"]
 
 
 def test_languages_keep_their_order():
