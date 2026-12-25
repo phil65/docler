@@ -71,6 +71,19 @@ def test_embedded_images_are_moved_out_of_the_text(fake_markitdown: type[FakeMar
     assert [image.description for image in result.images] == [None, "A cat", "x"]
 
 
+def test_embedded_images_with_brackets_title_or_parameters(
+    fake_markitdown: type[FakeMarkItDown],
+):
+    text = (
+        '![Fig. [1]](data:image/png;base64,UE5H "A title") '
+        "![](DATA:IMAGE/SVG+XML;charset=utf-8;BASE64,U1ZH)"
+    )
+    fake_markitdown.result = FakeResult(text)
+    result = MarkItDownConverter()._convert_sync(BytesIO(b"x"), "text/html")
+    assert result.content == "![img-0](img-0.png) ![img-1](img-1.svg)"
+    assert [image.description for image in result.images] == ["Fig. [1]", None]
+
+
 def test_broken_embedded_images_stay_in_the_text(fake_markitdown: type[FakeMarkItDown]):
     text = "![x](data:image/png;base64,UE5HX)"
     fake_markitdown.result = FakeResult(text)

@@ -23,7 +23,12 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-EMBEDDED_IMAGE = re.compile(r"!\[([^\]]*)\]\(data:(image/([\w.+-]+));base64,([^)\s]+)\)")
+# The alt text can have [brackets], and a title can follow the URL. Every part ends at the next
+# "[" or "!": matching stays linear for text with many "![".
+EMBEDDED_IMAGE = re.compile(
+    r"!\[((?:[^\[\]]|\[[^\[\]]*\])*)\]"
+    r"\((?i:data):((?i:image)/([\w.+-]+))(?:;[\w.=-]+)*;(?i:base64),([\w+/=-]+)(?:\s+\"[^\"\[]*\")?\)"
+)
 
 
 def extract_images(markdown: str) -> tuple[str, list[Image]]:
