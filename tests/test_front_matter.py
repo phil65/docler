@@ -70,3 +70,14 @@ async def test_metadata_yaml_cannot_load_is_left_out(tmp_path: Path):
     assert (await _load(tmp_path / "doc.md", markdown)).content == "body"
     markdown = "---\ndate: 2024-13-45\n---\nbody"
     assert (await _load(tmp_path / "doc.md", markdown)).content == "body"
+
+
+async def test_front_matter_coerces_common_yaml_types(tmp_path: Path):
+    doc = await _load(
+        tmp_path / "doc.md",
+        "---\ntitle: 2024\nauthor: [Ann, Bob]\nmetadata:\n---\nbody",
+    )
+    assert doc.title == "2024"
+    assert doc.author == "Ann, Bob"
+    assert doc.metadata == {}
+    assert doc.content == "body"

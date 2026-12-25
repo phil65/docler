@@ -64,6 +64,8 @@ def create_metadata_comment(data_type: str, data: dict[str, Any]) -> str:
         err_msg = f"Data for {DEFAULT_PREFIX}:{data_type} is not JSON serializable"
         raise TypeError(err_msg) from e
 
+    # Escape '>' so '-->' in values (e.g. a markdown heading) cannot end the HTML comment early.
+    json_payload = json_payload.replace(">", r"\u003e")
     comment_content = f"{DEFAULT_PREFIX}:{data_type} {json_payload}"
     return f"<!-- {comment_content} -->"
 
