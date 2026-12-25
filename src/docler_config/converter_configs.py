@@ -323,8 +323,11 @@ class MarkerConfig(BaseConverterConfig):
     dpi: int = Field(default=192, gt=0)
     """DPI setting for image extraction."""
 
+    use_llm: bool = False
+    """Whether to use an LLM for enhanced accuracy (always on with an `llm_provider`)."""
+
     llm_provider: MarkerLLMProvider | None = None
-    """Language model provider to use for OCR."""
+    """Language model provider to use for OCR. Marker's default is Gemini."""
 
     model_config = SettingsConfigDict(env_prefix="DOCLER_MARKER_")
 
@@ -333,6 +336,9 @@ class MarkerConfig(BaseConverterConfig):
         from docler.converters.marker_provider import MarkerConverter
 
         return MarkerConverter(**self.get_config_fields())
+
+
+UPSTAGE_BASE_URL = "https://api.upstage.ai/v1/document-digitization"
 
 
 def _default_base64_categories() -> set[UpstageCategory]:
@@ -348,7 +354,7 @@ class UpstageConfig(BaseConverterConfig):
     api_key: SecretStr | None = None
     """Upstage API key. Falls back to UPSTAGE_API_KEY env var."""
 
-    base_url: HttpUrl = HttpUrl("https://api.upstage.ai/v1/document-ai/document-parse")
+    base_url: HttpUrl = HttpUrl(UPSTAGE_BASE_URL)
     """API endpoint URL."""
 
     # model: str = "document-parse"

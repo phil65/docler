@@ -18,12 +18,19 @@ def to_image(response: Iterator[bytes], i: int) -> Image:
 
 
 def update_content(content: str, images: list[Image]) -> str:
+    """Replace Azure's figures with links to their images, followed by the captions.
+
+    The caption becomes the description of the image, too.
+    """
     figure_pattern = r"<figure>(.*?)</figure>"
     figure_blocks = re.findall(figure_pattern, content, re.DOTALL)
     for i, block in enumerate(figure_blocks):
         if i < len(images):
             image = images[i]
             img_ref = create_image_reference(image.id, image.filename or "")
+            if caption := re.search(r"<figcaption>\s*(.+?)\s*</figcaption>", block, re.DOTALL):
+                image.description = caption[1]
+                img_ref = f"{img_ref}\n\n{caption[1]}"
             content = content.replace(f"<figure>{block}</figure>", img_ref, 1)
     return content
 

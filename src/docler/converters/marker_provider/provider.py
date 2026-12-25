@@ -83,19 +83,18 @@ class MarkerConverter(DocumentConverter[MarkerConfig]):
             page_range: Page range(s) to extract, like "1-5,7-10" (1-based)
             dpi: DPI setting for image extraction.
             languages: Languages to use for OCR.
-            use_llm: Whether to use LLM for enhanced accuracy.
-            llm_provider: Language model provider to use for OCR.
+            use_llm: Whether to use LLM for enhanced accuracy (always on with an llm_provider).
+            llm_provider: Language model provider to use for OCR. Marker's default is Gemini.
         """
         super().__init__(languages=languages, page_range=page_range)
         self.config: dict[str, Any] = {
             "output_format": "markdown",
             "highres_image_dpi": dpi,
             "paginate_output": True,
+            "use_llm": use_llm or llm_provider is not None,
         }
         if languages:
             self.config["languages"] = ",".join(languages)
-        if llm_provider:
-            self.config["use_llm"] = use_llm
         if page_range:
             # 0-based; only marker's command line parses range strings
             self.config["page_range"] = sorted(parse_page_range(page_range, shift=-1))

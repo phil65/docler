@@ -2,13 +2,14 @@
 
 import base64
 from collections import defaultdict
+import re
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from docler.converters.base import ConverterResult, DocumentConverter
 from docler.markdown import Image, create_image_reference, create_page_break
 from docler.pdf_utils import extract_pdf_pages, parse_page_range
 from docler.utils import get_api_key
-from docler_config.converter_configs import UpstageConfig
+from docler_config.converter_configs import UPSTAGE_BASE_URL, UpstageConfig
 
 
 if TYPE_CHECKING:
@@ -21,8 +22,10 @@ if TYPE_CHECKING:
 
 
 # API endpoints
-DOCUMENT_PARSE_BASE_URL = "https://api.upstage.ai/v1/document-digitization"
+DOCUMENT_PARSE_BASE_URL = UPSTAGE_BASE_URL
 DOCUMENT_PARSE_DEFAULT_MODEL = "document-parse"
+IMAGE_PLACEHOLDER = "![image](/image/placeholder)"
+"""Stands for the image of a figure or chart in the markdown (not of a table or paragraph)."""
 
 
 # https://console.upstage.ai/api/document-digitization/document-parsing
@@ -61,14 +64,15 @@ class UpstageConverter(DocumentConverter[UpstageConfig]):
 
         Args:
             languages: List of supported languages (currently unused by Upstage API)
-            page_range: Page range(s) to extract, like "1-5,7-10" (1-based)
+            page_range: Page range(s) to extract, like "1-5,7-10" (1-based; PDFs only)
             api_key: Upstage API key (falls back to UPSTAGE_API_KEY env var)
             base_url: API endpoint URL
             model: Model name for document parsing
             ocr: OCR mode ('auto' or 'force')
             chart_recognition: Whether to convert charts to tables.
             align_orientation: Whether to automatically detect and correct the orientation
-            base64_categories: Element categories to encode in base64
+            base64_categories: Element categories to extract as images. Only figures and
+                charts are linked in the markdown.
         """
         super().__init__(languages=languages, page_range=page_range)
         self.api_key = api_key or get_api_key("UPSTAGE_API_KEY")
@@ -100,8 +104,12 @@ class UpstageConverter(DocumentConverter[UpstageConfig]):
         file_content = data.read()
         page_numbers: list[int] = []  # of the sent pages in the document, if it was cut
         if self.page_range is not None:
-            file_content = extract_pdf_pages(file_content, self.page_range)
-            page_numbers = sorted(parse_page_range(self.page_range)) if self.page_range else []
+            if mime_type == "application/pdf":
+                file_content = extract_pdf_pages(file_content, self.page_range)
+                page_numbers = sorted(parse_page_range(self.page_range)) if self.page_range else []
+            else:
+                msg = "page_range only applies to PDFs; converting all of %s"
+                self.logger.warning(msg, mime_type)
         headers = {"Authorization": f"Bearer {self.api_key}"}
         # Use a generic filename since we don't have path info
         ext = mime_type.split("/")[-1]
@@ -199,12 +207,13 @@ class UpstageConverter(DocumentConverter[UpstageConfig]):
 
         images: list[Image] = []
         image_counter = 0
-        # Use a temporary variable for markdown content during image replacement
-        content_for_image_replacement = modified_markdown
+        links: list[str] = []  # what to put for each placeholder in the markdown
 
         for element in elements:
             category = element.get("category")
             base64_data = element.get("base64_encoding")
+            placeholders = element.get("content", {}).get("markdown", "").count(IMAGE_PLACEHOLDER)
+            links += [IMAGE_PLACEHOLDER] * placeholders
 
             if category in self.base64_categories and base64_data:
                 image_id = f"img-{image_counter}"
@@ -231,18 +240,13 @@ class UpstageConverter(DocumentConverter[UpstageConfig]):
                     filename=img_filename,
                 )
                 images.append(image)
+                if placeholders:
+                    links[-placeholders] = create_image_reference(image_id, img_filename)
 
-                # Replace the *first* available placeholder in the markdown
-                placeholder = "![image](/image/placeholder)"
-                if placeholder in content_for_image_replacement:
-                    img_ref = create_image_reference(image_id, img_filename)
-                    content_for_image_replacement = content_for_image_replacement.replace(
-                        placeholder, img_ref, 1
-                    )
-                else:
-                    msg = "Found image data for %s but no placeholder left in markdown."
-                    self.logger.warning(msg, image_id)
-        modified_markdown = content_for_image_replacement
+        following = iter(links)
+        modified_markdown = re.sub(
+            re.escape(IMAGE_PLACEHOLDER), lambda m: next(following, m[0]), modified_markdown
+        )
         return ConverterResult(
             content=modified_markdown.strip(),
             images=images,
