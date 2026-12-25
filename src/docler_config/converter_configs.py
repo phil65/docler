@@ -329,6 +329,9 @@ class MarkerConfig(BaseConverterConfig):
         return MarkerConverter(**self.get_config_fields())
 
 
+UPSTAGE_BASE_URL = "https://api.upstage.ai/v1/document-digitization"
+
+
 def _default_base64_categories() -> set[UpstageCategory]:
     return {"figure", "chart"}
 
@@ -342,7 +345,7 @@ class UpstageConfig(BaseConverterConfig):
     api_key: SecretStr | None = None
     """Upstage API key. Falls back to UPSTAGE_API_KEY env var."""
 
-    base_url: HttpUrl = HttpUrl("https://api.upstage.ai/v1/document-ai/document-parse")
+    base_url: HttpUrl = HttpUrl(UPSTAGE_BASE_URL)
     """API endpoint URL."""
 
     # model: str = "document-parse"
