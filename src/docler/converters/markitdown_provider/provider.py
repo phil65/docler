@@ -1,5 +1,6 @@
 """Document converter using MarkItDown."""
 
+import base64
 from io import BytesIO
 import mimetypes
 import re
@@ -7,7 +8,7 @@ from typing import TYPE_CHECKING, ClassVar
 
 from docler.converters.base import ConverterResult, DocumentConverter
 from docler.log import get_logger
-from docler.markdown import create_page_break
+from docler.markdown import Image, create_image_reference, create_page_break
 from docler.pdf_utils import extract_pdf_pages
 from docler_config.converter_configs import MarkItDownConfig
 
@@ -21,6 +22,32 @@ if TYPE_CHECKING:
 
 
 logger = get_logger(__name__)
+
+EMBEDDED_IMAGE = re.compile(r"!\[([^\]]*)\]\(data:(image/([\w.+-]+));base64,([^)\s]+)\)")
+
+
+def extract_images(markdown: str) -> tuple[str, list[Image]]:
+    """Move images embedded as data URLs out of the markdown and link them by file name."""
+    images: list[Image] = []
+
+    def extract(match: Match[str]) -> str:
+        alt_text, mime_type, subtype, data = match.groups()
+        image_id = f"img-{len(images)}"
+        filename = f"{image_id}.{subtype.lower().split('+')[0].removeprefix('x-')}"
+        try:
+            image = Image(
+                id=image_id,
+                content=base64.b64decode(data),
+                mime_type=mime_type.lower(),
+                filename=filename,
+                description=alt_text or None,
+            )
+        except ValueError:  # not an image we can store: leave it as it is
+            return match[0]
+        images.append(image)
+        return create_image_reference(image_id, filename)
+
+    return EMBEDDED_IMAGE.sub(extract, markdown), images
 
 
 class MarkItDownConverter(DocumentConverter[MarkItDownConfig]):
@@ -110,7 +137,9 @@ class MarkItDownConverter(DocumentConverter[MarkItDownConfig]):
             slide_pattern = r"<!-- Slide number:\s*(\d+)\s*-->"
             markdown = re.sub(slide_pattern, replace_slide_marker, result.text_content)
 
-            return ConverterResult(content=markdown, title=result.title)
+            markdown, images = extract_images(markdown)
+
+            return ConverterResult(content=markdown, images=images, title=result.title)
 
         except Exception as e:
             msg = f"Failed to convert file: {e}"

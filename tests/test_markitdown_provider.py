@@ -60,6 +60,24 @@ def test_no_result_is_a_clear_error(fake_markitdown: type[FakeMarkItDown]):
         converter._convert_sync(BytesIO(b"# Hello"), "text/markdown")
 
 
+def test_embedded_images_are_moved_out_of_the_text(fake_markitdown: type[FakeMarkItDown]):
+    png = "data:image/png;base64,UE5H"
+    text = f"a\n\n![]({png})\n\n![A cat]({png}) ![x](data:image/svg+xml;base64,U1ZH)\n\n![y](z.png)"
+    fake_markitdown.result = FakeResult(text)
+    result = MarkItDownConverter()._convert_sync(BytesIO(b"x"), "text/html")
+    links = "a\n\n![img-0](img-0.png)\n\n![img-1](img-1.png) ![img-2](img-2.svg)\n\n![y](z.png)"
+    assert result.content == links
+    assert [image.content for image in result.images] == [b"PNG", b"PNG", b"SVG"]
+    assert [image.description for image in result.images] == [None, "A cat", "x"]
+
+
+def test_broken_embedded_images_stay_in_the_text(fake_markitdown: type[FakeMarkItDown]):
+    text = "![x](data:image/png;base64,UE5HX)"
+    fake_markitdown.result = FakeResult(text)
+    result = MarkItDownConverter()._convert_sync(BytesIO(b"x"), "text/html")
+    assert (result.content, result.images) == (text, [])
+
+
 async def test_images_are_refused(fake_markitdown: type[FakeMarkItDown]):
     # markitdown has no OCR: they gave an empty document.
     with pytest.raises(ValueError, match="Unsupported MIME type"):
@@ -74,6 +92,7 @@ async def test_real_markitdown_converts_office_files(name: str):
     pytest.importorskip("markitdown", minversion="0.1")
     document = await MarkItDownConverter().convert_file(RESOURCES / name)
     assert document.content.strip()
+    assert "base64" not in document.content
 
 
 def test_real_markitdown_has_a_converter_for_each_type():
