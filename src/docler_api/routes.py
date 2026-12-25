@@ -39,6 +39,9 @@ def _find_server_only_fields(value: Any, path: str = "") -> list[str]:
         case dict():
             found = [f"{path}{k}" for k in value if str(k).lower() in SERVER_ONLY_FIELDS]
             for k, v in value.items():
+                # agentpool imports a model "import:package.attribute", which runs code.
+                if str(k).lower() == "model" and str(v).strip().lower().startswith("import:"):
+                    found.append(f"{path}{k} (import:...)")
                 found.extend(_find_server_only_fields(v, f"{path}{k}."))
             return found
         case list():

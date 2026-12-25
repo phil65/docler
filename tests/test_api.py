@@ -166,6 +166,32 @@ async def test_convert_rejects_client_urls(
     assert not sent
 
 
+@pytest.mark.parametrize(
+    ("converter", "chunker"),
+    [
+        ({"type": "llm", "model": "import:os.getcwd"}, None),
+        (
+            {"type": "aggregated", "converters": [{"type": "llm", "Model": "import:os.getcwd"}]},
+            None,
+        ),
+        ({"type": "upstage"}, {"type": "ai", "model": "import:os.getcwd"}),
+    ],
+)
+async def test_convert_rejects_models_to_import(
+    converter: dict[str, Any],
+    chunker: dict[str, Any] | None,
+    client: httpx2.AsyncClient,
+    sent: list[Any],
+):
+    data = {"converter": json.dumps(converter)}
+    if chunker:
+        data["chunker"] = json.dumps(chunker)
+    response = await client.post("/v1/convert", files=_files(), data=data, headers=AUTH)
+    assert response.status_code == 400  # noqa: PLR2004
+    assert "import:" in response.json()["detail"]
+    assert not sent
+
+
 async def test_convert_rejects_client_urls_in_chunker(client: httpx2.AsyncClient, sent: list[Any]):
     chunker = json.dumps({"type": "markdown", "base_url": ATTACKER})
     data = {"converter": UPSTAGE, "chunker": chunker}
