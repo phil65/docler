@@ -46,6 +46,7 @@ server's API keys and the uploaded file): the server sets them through its envir
 (`UPSTAGE_BASE_URL`, `AZURE_DOC_INTELLIGENCE_ENDPOINT`, `DOCLING_REMOTE_ENDPOINT`). Such a
 config is rejected with 400, as is one with any key that isn't in the config schema, at
 every nesting level, or a `model` of the form `import:package.attribute`.
+A `page_range` can have up to 100000 pages.
 
 Error responses name the config field or the kind of error, but don't repeat values the
 server read from its environment; details of failed provider requests are in the server log.

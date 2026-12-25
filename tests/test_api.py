@@ -375,6 +375,12 @@ async def test_conversion_errors_leave_out_server_values(
     assert "docling.internal" not in response.text
 
 
+async def test_huge_page_ranges_are_refused(client: httpx2.AsyncClient):
+    config = {"type": "docling_remote", "page_range": "1-10000000"}
+    detail = await _convert_error(client, config)
+    assert detail == "Error during conversion: Page ranges are limited to 100000 pages"
+
+
 async def test_conversion_error_keeps_own_message(client: httpx2.AsyncClient):
     data = {"converter": '{"type": "docling_remote"}'}
     files = {"file": ("song.mp3", b"x", "audio/mpeg")}
