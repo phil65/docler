@@ -1,17 +1,21 @@
 """LlamaIndex-based text chunking implementation."""
 
+from bisect import bisect_right
+from itertools import accumulate
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from docler.chunkers.base import TextChunker
+from docler.chunkers.markdown_chunker.utils import assign_images
 from docler.log import get_logger
 from docler.markdown import TextChunk
+from docler.markdown.utils import get_line_pages
 from docler_config.chunker_configs import LlamaIndexChunkerConfig
 
 
 if TYPE_CHECKING:
     from llama_index.core.node_parser import NodeParser
 
-    from docler.markdown import Document, Image
+    from docler.markdown import Document
 
 
 logger = get_logger(__name__)
@@ -88,18 +92,6 @@ class LlamaIndexChunker(TextChunker[LlamaIndexChunkerConfig]):
             include_prev_next_rel=self.include_prev_next_rel,
         )
 
-    def _find_images_for_chunk(self, doc: Document, chunk_text: str) -> list[Image]:
-        """Find images that are referenced in the chunk.
-
-        Args:
-            doc: Original document
-            chunk_text: Text of the current chunk
-
-        Returns:
-            List of images referenced in the chunk
-        """
-        return [img for img in doc.images if img.filename and img.filename in chunk_text]
-
     async def split(
         self,
         doc: Document,
@@ -127,15 +119,20 @@ class LlamaIndexChunker(TextChunker[LlamaIndexChunkerConfig]):
         llama_doc = schema.Document(text=doc.content, metadata=meta)
         chunker = self._get_llama_chunker()
         nodes = chunker.get_nodes_from_documents([llama_doc])
+        pages = get_line_pages(doc.content)
+        line_ends = list(accumulate(map(len, doc.content.splitlines(keepends=True))))
         chunks = []
         for i, node in enumerate(nodes):
+            start = getattr(node, "start_char_idx", None)
+            line = None if start is None else bisect_right(line_ends, start)
             metadata = {**node.metadata}
             metadata["relationships"] = node.relationships
-            chunk_images = self._find_images_for_chunk(doc, node.get_content())
+            _, chunk_images = assign_images(node.get_content(), doc.images)
             chunk = TextChunk(
                 content=node.get_content(),
                 source_doc_id=doc.source_path or "",
                 chunk_index=i,
+                page_number=None if line is None else pages[line],
                 images=chunk_images,
                 metadata={**(extra_metadata or {}), **metadata},
             )

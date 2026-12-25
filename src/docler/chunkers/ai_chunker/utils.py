@@ -2,7 +2,9 @@
 
 from typing import TYPE_CHECKING, Any
 
+from docler.chunkers.markdown_chunker.utils import assign_images
 from docler.markdown import TextChunk
+from docler.markdown.utils import get_line_pages
 
 
 if TYPE_CHECKING:
@@ -34,11 +36,13 @@ def create_text_chunk(
         "start_line": chunk.start_row,
         "end_line": chunk.end_row,
     }
-    chunk_images = [i for i in doc.images if i.filename and i.filename in chunk_text]
+    _, chunk_images = assign_images(chunk_text, doc.images)
+    pages = get_line_pages(doc.content)[chunk.start_row - 1 : chunk.end_row]
     return TextChunk(
         content=chunk_text,
         source_doc_id=doc.source_path or "",
         chunk_index=chunk_idx,
+        page_number=pages[0] if pages else None,
         images=chunk_images,
         metadata=metadata,
     )

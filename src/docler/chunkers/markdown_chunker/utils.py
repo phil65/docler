@@ -26,33 +26,36 @@ def assign_images(content: str, all_images: list[Image]) -> tuple[str, list[Imag
                 chunk_images.append(image)
                 break
 
-    return content, chunk_images
+    # An image the text refers to twice is still one image.
+    return content, list({id(image): image for image in chunk_images}.values())
 
 
 def _fence_marker(line: str) -> str | None:
     """The fence (like "```" or "~~~~") a code fence line opens or closes with, else None."""
-    if match := re.match(r"^ {0,3}(`{3,}|~{3,})", line):
+    # Backticks again later in the line make it inline code (```x```).
+    if match := re.match(r"^ {0,3}(`{3,}(?=[^`]*$)|~{3,})", line):
         return match.group(1)
     return None
 
 
-def split_by_headers(text: str) -> Iterator[tuple[str, str, int]]:
+def split_by_headers(text: str) -> Iterator[tuple[str, str, int, int]]:
     """Split text by markdown headers.
 
     Lines starting with `#` inside fenced code blocks are not headers. A header directly
     followed by another one gets a section with empty content.
 
     Returns:
-        Iterator of (header, content, level) tuples
+        Iterator of (header, content, level, index of the first content line) tuples
     """
     # Matches markdown headers (# to ######)
     header_pattern = r"^(#{1,6})\s+(.+)$"
     current_header = ""
     current_level = 0
     current_content: list[str] = []
+    first_line = 0
     fence: str | None = None  # the marker of the open code fence
 
-    for line in text.splitlines():
+    for i, line in enumerate(text.splitlines()):
         if marker := _fence_marker(line):
             if fence is None:
                 fence = marker
@@ -61,12 +64,13 @@ def split_by_headers(text: str) -> Iterator[tuple[str, str, int]]:
         if fence is None and (match := re.match(header_pattern, line)):
             # Yield previous section if exists
             if current_content or current_header:
-                yield current_header, "\n".join(current_content), current_level
+                yield current_header, "\n".join(current_content), current_level, first_line
                 current_content = []
 
             current_level = len(match.group(1))
             current_header = match.group(2)
+            first_line = i + 1
         else:
             current_content.append(line)
     if current_content or current_header:
-        yield current_header, "\n".join(current_content), current_level
+        yield current_header, "\n".join(current_content), current_level, first_line

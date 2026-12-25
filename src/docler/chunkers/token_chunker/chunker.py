@@ -6,8 +6,10 @@ from typing import TYPE_CHECKING, Any, ClassVar
 import anyenv
 
 from docler.chunkers.base import TextChunker
+from docler.chunkers.markdown_chunker.utils import assign_images
 from docler.log import get_logger
 from docler.markdown import TextChunk
+from docler.markdown.utils import get_line_pages
 from docler_config.chunker_configs import TokenAwareChunkerConfig
 
 
@@ -96,6 +98,7 @@ class TokenAwareChunker(TextChunker[TokenAwareChunkerConfig]):
 
     def _split(self, doc: Document, extra_metadata: dict[str, Any] | None) -> list[TextChunk]:
         lines = doc.content.splitlines()
+        pages = get_line_pages(doc.content)
         # Added up, these are close to the tokens of the joined lines.
         line_tokens = [count_tokens(f"{line}\n", self.model) for line in lines]
         chunks: list[TextChunk] = []
@@ -109,9 +112,7 @@ class TokenAwareChunker(TextChunker[TokenAwareChunkerConfig]):
             current_chunk = "\n".join(lines[start_idx:end_idx])
 
             # Find images relevant to this chunk
-            chunk_images = [
-                img for img in doc.images if img.filename and img.filename in current_chunk
-            ]
+            _, chunk_images = assign_images(current_chunk, doc.images)
 
             # Create the chunk with appropriate metadata
             chunk_metadata = {
@@ -126,6 +127,7 @@ class TokenAwareChunker(TextChunker[TokenAwareChunkerConfig]):
                 content=current_chunk,
                 source_doc_id=doc.source_path or "",
                 chunk_index=chunk_index,
+                page_number=pages[start_idx],
                 images=chunk_images,
                 metadata=chunk_metadata,
             )

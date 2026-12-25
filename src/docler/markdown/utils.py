@@ -211,3 +211,25 @@ def split_markdown_by_chunks(content: str) -> list[tuple[dict[str, Any], str]]:
         result.append((metadata, chunk_content))
 
     return result
+
+
+def get_line_pages(content: str) -> list[int | None]:
+    """Get the page number of each line (as in `str.splitlines`), by the page breaks before it.
+
+    Page breaks and blank lines count to the page of the text that follows them.
+    """
+    pattern = re.compile(
+        rf'<!--\s*{DEFAULT_PREFIX}:{PAGE_BREAK_TYPE}\s[^>]*"next_page":\s*(\d+)[^>]*-->'
+    )
+    pages: list[int | None] = []
+    page: int | None = None
+    waiting = 0  # lines since the last text
+    for line in content.splitlines():
+        if found := pattern.findall(line):
+            page = int(found[-1])
+        pages.append(page)
+        waiting += 1
+        if pattern.sub("", line).strip():
+            pages[-waiting:] = [page] * waiting
+            waiting = 0
+    return pages

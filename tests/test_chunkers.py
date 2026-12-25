@@ -201,5 +201,18 @@ async def test_chunks_do_not_share_metadata():
     assert extra == {"k": 1}
 
 
+async def test_the_last_part_of_a_section_is_not_repeated():
+    content = "".join(str(i % 10) for i in range(2800))
+    chunker = MarkdownChunker(max_chunk_size=1500, chunk_overlap=200)
+    chunks = await chunker.split(Document(content=content))
+    assert [len(c.content) for c in chunks] == [1500, 1500]
+
+
+async def test_inline_code_in_three_backticks_does_not_open_a_fence():
+    content = "# One\n```pip install x``` installs it\n# Two\n```\n# code\n```\n# Three"
+    chunks = await MarkdownChunker().split(Document(content=content))
+    assert [c.metadata["header"] for c in chunks] == ["One", "Two", "Three"]
+
+
 if __name__ == "__main__":
     pytest.main(["-vv", __file__])
