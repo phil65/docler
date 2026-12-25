@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from docler.converters.marker_provider.provider import MarkerConverter
+from docler_config.converter_configs import MarkerConfig
 
 
 @pytest.fixture
@@ -44,3 +45,12 @@ def test_models_load_once_per_converter(model_loads: list[int]):
     for _ in range(3):
         converter._convert_sync(io.BytesIO(b"%PDF"), "application/pdf")
     assert model_loads == [1]
+
+
+@pytest.mark.parametrize(
+    ("fields", "expected"),
+    [({}, False), ({"use_llm": True}, True), ({"llm_provider": "gemini"}, True)],
+)
+def test_config_turns_the_llm_on(fields: dict[str, Any], expected: bool):
+    assert MarkerConfig(**fields).get_provider().config["use_llm"] is expected
+    assert MarkerConverter(**fields).config["use_llm"] is expected

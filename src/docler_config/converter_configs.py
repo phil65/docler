@@ -319,8 +319,11 @@ class MarkerConfig(BaseConverterConfig):
     dpi: int = Field(default=192, gt=0)
     """DPI setting for image extraction."""
 
+    use_llm: bool = False
+    """Whether to use an LLM for enhanced accuracy (always on with an `llm_provider`)."""
+
     llm_provider: MarkerLLMProvider | None = None
-    """Language model provider to use for OCR."""
+    """Language model provider to use for OCR. Marker's default is Gemini."""
 
     def get_provider(self) -> DocumentConverter:
         """Get the converter instance."""
