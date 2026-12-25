@@ -23,6 +23,7 @@ from docler.converters.aggregated_converter import AggregatedConverter
 from docler.converters.azure_provider import AzureConverter
 from docler.converters.datalab_provider import DataLabConverter
 from docler.converters.docling_provider import DoclingConverter
+from docler.converters.docling_remote_provider import DoclingRemoteConverter
 from docler.converters.llamaparse_provider import LlamaParseConverter
 from docler.converters.llm_provider import LLMConverter
 from docler.converters.marker_provider import MarkerConverter
@@ -38,6 +39,7 @@ __all__ = [
     "DataLabConverter",
     "DirectoryConverter",
     "DoclingConverter",
+    "DoclingRemoteConverter",
     "DocumentConverter",
     "LLMConverter",
     "LlamaParseConverter",

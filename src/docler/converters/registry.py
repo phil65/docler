@@ -30,12 +30,16 @@ class ConverterRegistry:
     ) -> ConverterRegistry:
         """Create a registry with all available converters.
 
+        The remote docling converter is only part of it if DOCLING_REMOTE_ENDPOINT is set.
+
         Args:
             languages: Languages to use for converters
         """
         registry = cls()
         for converter_cls in DocumentConverter[Any].get_available_providers():
             if converter_cls.NAME == "aggregated":
+                continue
+            if not converter_cls.is_configured():
                 continue
             try:
                 converter = converter_cls(languages=languages)

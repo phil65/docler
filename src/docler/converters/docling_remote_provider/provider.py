@@ -1,5 +1,6 @@
 """Document converter using remote Docling service."""
 
+import os
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 import anyenv
@@ -24,6 +25,8 @@ logger = get_logger(__name__)
 # docling-serve's v1 API (checked against docling-serve v1.40.0, commit 5c101b6).
 DEFAULT_API_ENDPOINT = "http://localhost:5001"
 CONVERT_FILE = "/v1/convert/file"
+ENV_ENDPOINT = "DOCLING_REMOTE_ENDPOINT"
+ENV_API_KEY = "DOCLING_REMOTE_API_KEY"
 
 PDFBackend = Literal["pypdfium2", "docling_parse", "dlparse_v1", "dlparse_v2", "dlparse_v4"]
 TableMode = Literal["fast", "accurate"]
@@ -80,7 +83,7 @@ class DoclingRemoteConverter(DocumentConverter[DoclingRemoteConfig]):
         *,
         page_range: PageRangeString | None = None,
         api_key: str | None = None,
-        endpoint: str = DEFAULT_API_ENDPOINT,
+        endpoint: str | None = None,
         ocr_engine: DoclingEngine = "easy_ocr",
         pdf_backend: PDFBackend = "dlparse_v4",
         table_mode: TableMode = "fast",
@@ -98,8 +101,9 @@ class DoclingRemoteConverter(DocumentConverter[DoclingRemoteConfig]):
         Args:
             languages: List of supported languages.
             page_range: Page range(s) to extract, like "1-5,7-10" (1-based; PDFs only)
-            api_key: Optional API key for auth.
-            endpoint: Base URL of the Docling service.
+            api_key: Optional API key for auth. Falls back to env var DOCLING_REMOTE_API_KEY.
+            endpoint: Base URL of the Docling service. Falls back to env var
+                DOCLING_REMOTE_ENDPOINT, then to http://localhost:5001.
             ocr_engine: OCR engine to use (sent as docling-serve's `ocr_preset`).
             pdf_backend: PDF backend to use.
             table_mode: Table mode to use.
@@ -116,8 +120,8 @@ class DoclingRemoteConverter(DocumentConverter[DoclingRemoteConfig]):
             MissingConfigurationError: If endpoint cannot be used.
         """
         super().__init__(languages=languages, page_range=page_range)
-        self.endpoint = endpoint.rstrip("/")
-        self.api_key = api_key
+        self.endpoint = (endpoint or os.getenv(ENV_ENDPOINT) or DEFAULT_API_ENDPOINT).rstrip("/")
+        self.api_key = api_key or os.getenv(ENV_API_KEY)
         self.timeout = timeout
         # One multipart form field per option (lists repeat the field), as v1 expects.
         self.config: dict[str, Any] = {
@@ -140,6 +144,11 @@ class DoclingRemoteConverter(DocumentConverter[DoclingRemoteConfig]):
         }
         if languages:
             self.config["ocr_lang"] = list(languages)
+
+    @classmethod
+    def is_configured(cls) -> bool:
+        """Whether a server is set: without one, the default is only a guess."""
+        return bool(os.getenv(ENV_ENDPOINT))
 
     async def _convert_async(self, data: BytesIO, mime_type: MimeType) -> ConverterResult:
         """Convert a document using remote Docling service.

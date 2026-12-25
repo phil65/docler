@@ -151,7 +151,7 @@ converter = DoclingConverter(ocr_engine="rapid_ocr", image_scale=2.0)
 #### Docling Remote
 
 ```python
-from docler.converters.docling_remote_provider import DoclingRemoteConverter
+from docler import DoclingRemoteConverter
 
 # docling-serve >= 1.0 (its `/v1` API)
 converter = DoclingRemoteConverter(endpoint="http://localhost:5001", ocr_engine="rapid_ocr")
@@ -329,6 +329,9 @@ export DATALAB_API_KEY="your-key"
 
 LLM-based components (`LLMConverter`, `AIChunker`, annotators) use the usual provider
 variables of pydantic-ai, e.g. `OPENAI_API_KEY` or `GEMINI_API_KEY`.
+
+The other fields of a config can be set the same way, with the prefix of its class (`env_prefix`
+in its `model_config`), e.g. `MISTRAL_PAGE_RANGE` or `DOCLER_LLM_MODEL`.
 
 ## Contributing
 

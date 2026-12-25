@@ -3,6 +3,7 @@
 from typing import TYPE_CHECKING, Annotated, Literal
 
 from pydantic import Field
+from pydantic_settings import SettingsConfigDict
 from schemez import ModelIdentifier  # noqa: TC002
 
 from docler_config.provider import ProviderConfig
@@ -76,6 +77,8 @@ class AIDocumentAnnotatorConfig(BaseAnnotatorConfig):
     batch_size: int = Field(default=5, ge=1)
     """Number of chunks to process in parallel."""
 
+    model_config = SettingsConfigDict(env_prefix="DOCLER_DOCUMENT_ANNOTATOR_")
+
     def get_provider(self) -> AIDocumentAnnotator:
         """Get the annotator instance."""
         from docler.annotators.ai_document_annotator import AIDocumentAnnotator
@@ -100,6 +103,8 @@ class AIImageAnnotatorConfig(BaseAnnotatorConfig):
 
     batch_size: int = Field(default=3, ge=1)
     """Number of images to process concurrently."""
+
+    model_config = SettingsConfigDict(env_prefix="DOCLER_IMAGE_ANNOTATOR_")
 
     def get_provider(self) -> AIImageAnnotator:
         """Get the annotator instance."""

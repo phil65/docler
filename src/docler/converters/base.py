@@ -91,6 +91,14 @@ class DocumentConverter[TConfig: BaseModel = Any](BaseProvider[TConfig], ABC):
         super().__init_subclass__(**kwargs)
         DocumentConverter.registry[cls.NAME] = cls
 
+    @classmethod
+    def is_configured(cls) -> bool:
+        """Whether the environment has what the converter needs, if it can't tell by itself.
+
+        Converters that need an API key fail to initialize without one.
+        """
+        return True
+
     @property
     def price_per_page(self) -> float | None:
         """Price per page in USD."""

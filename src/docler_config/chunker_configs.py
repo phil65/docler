@@ -3,6 +3,7 @@
 from typing import TYPE_CHECKING, Annotated, Literal
 
 from pydantic import Field, model_validator
+from pydantic_settings import SettingsConfigDict
 from schemez import ModelIdentifier  # noqa: TC002
 
 from docler_config.provider import ProviderConfig
@@ -65,6 +66,8 @@ class LlamaIndexChunkerConfig(BaseChunkerConfig):
     include_prev_next_rel: bool = False
     """Whether to track relationships between chunks."""
 
+    model_config = SettingsConfigDict(env_prefix="DOCLER_LLAMAINDEX_CHUNKER_")
+
     def get_provider(self) -> LlamaIndexChunker:
         """Get the chunker instance."""
         from docler.chunkers.llamaindex_chunker import LlamaIndexChunker
@@ -86,6 +89,8 @@ class MarkdownChunkerConfig(BaseChunkerConfig):
 
     chunk_overlap: int = Field(default=200, ge=0)
     """Number of characters to overlap between chunks (less than max_chunk_size)."""
+
+    model_config = SettingsConfigDict(env_prefix="DOCLER_MARKDOWN_CHUNKER_")
 
     @model_validator(mode="after")
     def _check_overlap(self) -> MarkdownChunkerConfig:
@@ -116,6 +121,8 @@ class AiChunkerConfig(BaseChunkerConfig):
     user_prompt: str = DEFAULT_CHUNKER_USER_TEMPLATE
     """Custom prompt to override default chunk extraction prompt."""
 
+    model_config = SettingsConfigDict(env_prefix="DOCLER_AI_CHUNKER_")
+
     def get_provider(self) -> AIChunker:
         """Get the chunker instance."""
         from docler.chunkers.ai_chunker import AIChunker
@@ -137,6 +144,8 @@ class TokenAwareChunkerConfig(BaseChunkerConfig):
 
     chunk_overlap_lines: int = Field(default=20, ge=0)
     """Number of lines to overlap between chunks."""
+
+    model_config = SettingsConfigDict(env_prefix="DOCLER_TOKEN_AWARE_CHUNKER_")
 
     def get_provider(self) -> TokenAwareChunker:
         """Get the chunker instance."""
