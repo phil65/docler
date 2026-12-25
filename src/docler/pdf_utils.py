@@ -221,6 +221,24 @@ def extract_pdf_pages(
             raise ValueError(msg) from e
 
 
+def get_page_numbers(data: bytes, page_range: PageRangeString | None = None) -> list[int]:
+    """Get the numbers (1-based) of the pages of a PDF that are in a page range.
+
+    Args:
+        data: PDF file content as bytes
+        page_range: String like "1-5,7,9-11" or None for all pages. 1-based.
+
+    Returns:
+        Page numbers in document order, empty if pypdf can't read the PDF
+    """
+    selected = parse_page_range(page_range) if page_range else None
+    try:
+        count = len(PdfReader(io.BytesIO(data)).pages)
+    except Exception:  # noqa: BLE001
+        return []
+    return [i for i in range(1, count + 1) if selected is None or i in selected]
+
+
 def get_pdf_info(data: bytes, password: str | None = None) -> PageMetadata:
     """Get PDF metadata including page count, dimensions, and file info.
 

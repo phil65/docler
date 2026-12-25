@@ -4,7 +4,37 @@ import base64
 import re
 from typing import Any
 
-from docler.markdown import Image, create_image_reference
+from docler.log import get_logger
+from docler.markdown import Image, create_image_reference, create_page_break
+
+
+logger = get_logger(__name__)
+
+PAGE_BREAK = "<!-- docling page break -->"
+"""Placeholder for page breaks in the markdown (docling can't number them)."""
+
+
+def number_page_breaks(content: str, pages: list[int]) -> str:
+    """Replace the page break placeholders with docler's page breaks, one before each page.
+
+    Args:
+        content: Markdown with a `PAGE_BREAK` between each two pages
+        pages: Page numbers of the converted pages
+
+    Returns:
+        Markdown with numbered page breaks, or without any if there are more pages: docling
+        leaves out the breaks of pages without text, so it's unknown which ones are there.
+    """
+    parts = [part.strip("\n") for part in content.split(PAGE_BREAK)]
+    if len(parts) != len(pages):
+        msg = "Leaving out the page breaks: docling marked %d page(s) of %d"
+        logger.warning(msg, len(parts), len(pages))
+        return "\n\n".join(parts)
+    marked = [
+        create_page_break(next_page=page, newline_separators=1) + part
+        for page, part in zip(pages, parts)
+    ]
+    return "\n".join(marked).lstrip()
 
 
 def process_response(document: dict[str, Any]) -> tuple[str, list[Image]]:
