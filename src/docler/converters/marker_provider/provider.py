@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal
 from docler.converters.base import ConverterResult, DocumentConverter
 from docler.converters.datalab_provider.utils import process_response
 from docler.log import get_logger
-from docler.pdf_utils import shift_page_range
+from docler.pdf_utils import parse_page_range
 from docler_config.converter_configs import MarkerConfig
 
 
@@ -96,10 +96,9 @@ class MarkerConverter(DocumentConverter[MarkerConfig]):
             self.config["languages"] = ",".join(languages)
         if llm_provider:
             self.config["use_llm"] = use_llm
-        if page_range is not None:
-            # Marker API expects 0-based page ranges
-            rng = shift_page_range(page_range, -1) if page_range else None
-            self.config["page_range"] = rng
+        if page_range:
+            # 0-based; only marker's command line parses range strings
+            self.config["page_range"] = sorted(parse_page_range(page_range, shift=-1))
         self.llm_provider: ProviderType | None = llm_provider
         self._artifacts: dict[str, Any] | None = None
         self._artifacts_lock = threading.Lock()

@@ -172,7 +172,8 @@ class AzureConverter(DocumentConverter[AzureConfig]):
         else:
             metadata = get_metadata(result)
             images = self._convert_azure_images(result, poller.details["operation_id"])
-            content = replace_page_breaks(content)
+            pages = [page.page_number for page in result.pages]
+            content = replace_page_breaks(content, pages)
 
             if images:
                 content = update_content(content, images)
