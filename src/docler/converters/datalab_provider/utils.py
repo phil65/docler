@@ -116,15 +116,22 @@ def process_response(result: dict[str, Any]) -> tuple[str, list[Image]]:
         for i, (original_name, img_data) in enumerate(result["images"].items()):
             img_id = f"img-{i}"
             ext = original_name.split(".")[-1].lower()
-            fname = f"{img_id}.{ext}"
-            image_replacements[original_name] = (img_id, fname)
             if not isinstance(img_data, str):
                 # Local marker returns PIL images, the DataLab API base64 strings.
-                content = pil_to_bytes(img_data)
+                from PIL import Image as PILImage
+
+                image_format = PILImage.registered_extensions().get(f".{ext}")
+                if image_format is None or (
+                    image_format == "JPEG" and img_data.mode in {"RGBA", "LA", "P"}
+                ):
+                    image_format, ext = "PNG", "png"
+                content = pil_to_bytes(img_data, image_format=image_format)
             else:
                 if img_data.startswith("data:"):
                     img_data = img_data.split(",", 1)[1]
                 content = base64.b64decode(img_data)
+            fname = f"{img_id}.{ext}"
+            image_replacements[original_name] = (img_id, fname)
             mime = guess_mime_type(fname) or f"image/{ext}"
             image = Image(id=img_id, content=content, mime_type=mime, filename=fname)
             images.append(image)
