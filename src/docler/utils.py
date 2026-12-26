@@ -13,10 +13,10 @@ if TYPE_CHECKING:
     from upath.types import JoinablePathLike
 
 
-def pil_to_bytes(image: Image) -> bytes:
-    """Convert PIL image to bytes in its native format."""
+def pil_to_bytes(image: Image, *, image_format: str | None = None) -> bytes:
+    """Encode a PIL image using the requested format, its native format, or PNG."""
     img_byte_arr = BytesIO()
-    image.save(img_byte_arr, format=image.format or "JPEG")
+    image.save(img_byte_arr, format=image_format or image.format or "PNG")
     return img_byte_arr.getvalue()
 
 
