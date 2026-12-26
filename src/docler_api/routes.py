@@ -1,6 +1,10 @@
 """API route implementations for Docler."""
 
+import asyncio
+from contextlib import nullcontext
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
+from weakref import WeakKeyDictionary
 
 import anyenv
 from fastapi import HTTPException
@@ -16,6 +20,7 @@ from docler_config.converter_configs import ConverterConfig
 if TYPE_CHECKING:
     from fastapi import UploadFile
 
+    from docler.converters.base import DocumentConverter
     from docler.models import PageMetadata
 
 
@@ -27,6 +32,52 @@ chunker_config_adapter = TypeAdapter[ChunkerConfig](ChunkerConfig)
 # (UPSTAGE_BASE_URL, AZURE_DOC_INTELLIGENCE_ENDPOINT, DOCLING_REMOTE_ENDPOINT).
 # Keys are compared lowercased: pydantic-settings matches field names case-insensitively.
 SERVER_ONLY_FIELDS = frozenset({"base_url", "endpoint"})
+
+
+@dataclass(slots=True)
+class _CachedConverter:
+    """Cached single-concurrency local converter with per-loop serialization."""
+
+    key: str
+    provider: DocumentConverter[Any]
+    semaphores: WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore] = field(
+        default_factory=WeakKeyDictionary
+    )
+
+    def get_semaphore(self) -> asyncio.Semaphore:
+        loop = asyncio.get_running_loop()
+        if (semaphore := self.semaphores.get(loop)) is None:
+            semaphore = asyncio.Semaphore(1)
+            self.semaphores[loop] = semaphore
+        return semaphore
+
+
+_cached_converter: _CachedConverter | None = None
+_cache_locks: WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = WeakKeyDictionary()
+
+
+def _get_cache_lock() -> asyncio.Lock:
+    loop = asyncio.get_running_loop()
+    if (lock := _cache_locks.get(loop)) is None:
+        lock = asyncio.Lock()
+        _cache_locks[loop] = lock
+    return lock
+
+
+async def _get_converter(
+    converter_config: ConverterConfig,
+) -> tuple[DocumentConverter[Any], asyncio.Semaphore | None]:
+    """Return a converter instance and an optional semaphore for local-model serialization."""
+    global _cached_converter
+    key = converter_config.model_dump_json()
+    async with _get_cache_lock():
+        if _cached_converter is not None and _cached_converter.key == key:
+            return _cached_converter.provider, _cached_converter.get_semaphore()
+        provider = converter_config.get_provider()
+        if getattr(provider, "MAX_CONCURRENCY", None) == 1:
+            _cached_converter = _CachedConverter(key=key, provider=provider)
+            return provider, _cached_converter.get_semaphore()
+        return provider, None
 
 
 def _find_server_only_fields(value: Any, path: str = "") -> list[str]:
@@ -92,13 +143,15 @@ async def convert(
     chunker_config = parse_client_config(chunker_config_adapter, chunker) if chunker else None
     content = await file.read()
     try:
-        document = await converter_config.get_provider().convert_content(
-            content=content,
-            mime_type=_mime_type(file),
-            source_path=file.filename,
-            title=file.filename,
-            pdf_password=pdf_password,
-        )
+        provider, semaphore = await _get_converter(converter_config)
+        async with semaphore if semaphore is not None else nullcontext():
+            document = await provider.convert_content(
+                content=content,
+                mime_type=_mime_type(file),
+                source_path=file.filename,
+                title=file.filename,
+                pdf_password=pdf_password,
+            )
         chunks = None
         if chunker_config:
             chunks = (await chunker_config.get_provider().chunk(document)).chunks
