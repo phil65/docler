@@ -3,9 +3,11 @@ from typing import Literal
 from fastmcp import FastMCP
 from mcp.types import ToolAnnotations
 from upath import UPath
+import yaml
 
 from docler.common_types import SupportedLanguage
 from docler.converters.base import DocumentConverter
+from docler.markdown.document import FRONTMATTER_PATTERN
 
 
 ConverterShorthand = Literal[
@@ -25,6 +27,34 @@ ConverterShorthand = Literal[
 mcp = FastMCP("docler")
 
 
+def _has_same_source(folder: UPath, source: UPath) -> bool:
+    markdown = folder / "document.md"
+    if not markdown.is_file():
+        return False
+    try:
+        match = FRONTMATTER_PATTERN.match(markdown.read_text(encoding="utf-8"))
+        metadata = yaml.safe_load(match[1] or "") if match else None
+    except ValueError, yaml.YAMLError:
+        return False
+    return isinstance(metadata, dict) and metadata.get("source_path") == str(source)
+
+
+def _export_folder(target: UPath, source: UPath) -> UPath:
+    """Reserve a new folder or reuse the previous export of this source."""
+    target.mkdir(parents=True, exist_ok=True)
+    stem = source.stem or "document"
+    index = 1
+    while True:
+        folder = target / (stem if index == 1 else f"{stem}-{index}")
+        try:
+            folder.mkdir()
+        except FileExistsError:
+            if not _has_same_source(folder, source):
+                index += 1
+                continue
+        return folder
+
+
 @mcp.tool(
     annotations=ToolAnnotations(
         title="Convert to Markdown",
@@ -42,9 +72,9 @@ async def convert_to_markdown(
 ) -> str:
     """Convert a document to markdown and images.
 
-    Writes `document.md` and extracted images to `<target_folder>/<source_stem>/`
-    so converting multiple files into the same target folder does not overwrite
-    earlier outputs.
+    Writes `document.md` and extracted images to `<target_folder>/<source_stem>/`.
+    Files with the same stem get separate folders such as `report`, `report-2`,
+    and `report-3`. Converting the same source again updates its folder.
 
     Args:
         source_path: Path to the source document (PDF, powerpoint, images, ...)
@@ -65,7 +95,7 @@ async def convert_to_markdown(
         converter = converter_cls(languages=languages, page_range=page_range)
         # await ctx.info(f"Starting conversion for {source_path} using {provider!r}...")
         document = await converter.convert_file(source)
-        doc_dir = target / (source.stem or "document")
+        doc_dir = _export_folder(target, source)
         # await ctx.info(f"Exporting to {doc_dir}...")
         await document.export_to_directory(doc_dir)
         files_str = "\n".join(f"- {i}" for i in sorted(doc_dir.iterdir()))
