@@ -13,6 +13,7 @@ from docler.converters.docling_remote_provider.utils import (
     process_response,
 )
 from docler.log import get_logger
+from docler.mime_types import guess_extension
 from docler_config.converter_configs import DoclingRemoteConfig
 
 
@@ -196,8 +197,8 @@ class DoclingRemoteConverter(DocumentConverter[DoclingRemoteConfig]):
             else:
                 logger.warning("page_range only applies to PDFs; converting all of %s", mime_type)
         # Use a generic filename since we don't have path info
-        ext = mime_type.split("/")[-1]
-        filename = f"document.{ext}"
+        ext = guess_extension(mime_type) or f".{mime_type.split('/')[-1]}"
+        filename = f"document{ext}"
         url = f"{self.endpoint}{CONVERT_FILE}"
         async with httpx2.AsyncClient(timeout=self.timeout) as client:
             files = {"files": (filename, file_content, mime_type)}

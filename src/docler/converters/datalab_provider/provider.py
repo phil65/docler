@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, ClassVar, Literal
 from docler.converters.base import ConverterResult, DocumentConverter
 from docler.converters.datalab_provider.utils import get_response, process_response
 from docler.log import get_logger
+from docler.mime_types import guess_extension
 from docler.pdf_utils import shift_page_range
 from docler.utils import get_api_key
 from docler_config.converter_configs import DataLabConfig
@@ -98,8 +99,8 @@ class DataLabConverter(DocumentConverter[DataLabConfig]):
         form = {"output_format": "markdown", "paginate": self.add_page_breaks}
         file_content = data.read()
         # Use a generic filename since we don't have path info
-        ext = mime_type.split("/")[-1]
-        filename = f"document.{ext}"
+        ext = guess_extension(mime_type) or f".{mime_type.split('/')[-1]}"
+        filename = f"document{ext}"
         files = {"file": (filename, file_content, mime_type)}
         if self.languages:
             form["langs"] = ",".join(self.languages)
