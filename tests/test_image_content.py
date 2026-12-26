@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from PIL import Image as PILImage
 import pytest
 
+from docler.chunkers.markdown_chunker import MarkdownChunker
 from docler.markdown import Document, Image
 
 
@@ -115,3 +116,50 @@ async def test_image_links_decode_urls_strip_titles_and_keep_missing_links(tmp_p
     assert empty_doc.to_markdown(inline_images=True) == "![x](empty.png)"
     await empty_doc.export_to_directory(tmp_path / "out_empty")
     assert not (tmp_path / "out_empty" / "empty.png").exists()
+
+
+@pytest.mark.parametrize(
+    ("link", "filename"),
+    [
+        ("a%20b.png", "a b.png"),
+        ("<a b.png>", "a b.png"),
+        ('a.png "title"', "a.png"),
+        ("%C3%9C%20a@2x.png", "\u00dc a@2x.png"),
+        ("\u00dc%20a.png", "\u00dc a.png"),
+        ("%c3%9c.png", "\u00dc.png"),
+        ("z%20q.png", "z%20q.png"),
+    ],
+)
+async def test_links_are_loaded_inlined_and_assigned_to_chunks(
+    link: str, filename: str, tmp_path: Path
+):
+    (tmp_path / filename).write_bytes(PNG)
+    (tmp_path / "document.md").write_text(f"![x]({link})", encoding="utf-8")
+    doc = await Document.from_directory(tmp_path)
+    assert [image.filename for image in doc.images] == [filename]
+    chunked = await MarkdownChunker().chunk(doc)
+    assert [image.filename for image in chunked.chunks[0].images] == [filename]
+    data_url = f"data:image/png;base64,{base64.b64encode(PNG).decode()}"
+    assert doc.to_markdown(inline_images=True) == f"![x]({data_url})"
+    # An exported folder loads again.
+    await doc.export_to_directory(tmp_path / "copy")
+    copy = await Document.from_directory(tmp_path / "copy")
+    assert [image.content for image in copy.images] == [PNG]
+
+
+async def test_the_file_named_like_the_link_comes_first(tmp_path: Path):
+    (tmp_path / "a b.png").write_bytes(b"decoded")
+    (tmp_path / "a%20b.png").write_bytes(b"literal")
+    (tmp_path / "document.md").write_text("![1](<a b.png>)\n![2](a%20b.png)", encoding="utf-8")
+    doc = await Document.from_directory(tmp_path)
+    assert [image.content for image in doc.images] == [b"decoded", b"literal"]
+    chunked = await MarkdownChunker().chunk(doc)
+    assert [image.id for image in chunked.chunks[0].images] == ["1", "2"]
+
+
+def test_filenames_with_parentheses_are_inlined():
+    image = Image(id="x", content=PNG, mime_type="image/png", filename="a(1).png")
+    doc = Document(content="![x](a(1).png) ![x](b.png)", images=[image])
+    markdown = doc.to_markdown(inline_images=True)
+    assert markdown.startswith("![x](data:image/png;base64,")
+    assert markdown.endswith(") ![x](b.png)")

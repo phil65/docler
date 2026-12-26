@@ -3,6 +3,7 @@
 import json
 import re
 from typing import TYPE_CHECKING, Any
+from urllib.parse import unquote
 
 import anyenv
 
@@ -18,6 +19,8 @@ DEFAULT_PREFIX = "docler"
 PAGE_BREAK_TYPE = "page_break"
 CHUNK_BOUNDARY_TYPE = "chunk_boundary"
 
+_LINK_TITLE = re.compile(r"""(.*\S)\s+(?:"[^"]*"|'[^']*')""")
+
 
 def create_image_reference(
     label: str,
@@ -26,6 +29,26 @@ def create_image_reference(
 ) -> str:
     seps = "\n" * newline_separators
     return f"{seps}![{label}]({path}){seps}"
+
+
+def image_link_names(target: str) -> tuple[str, ...]:
+    """Get the names an image can have that a markdown link refers to, the best match first.
+
+    Args:
+        target: What the link has in its parentheses: a path or URL, maybe in angle brackets
+            and with a title.
+
+    Returns:
+        The path or URL as written (a file can be named `a%20b.png`), and percent-decoded if
+        that is something else.
+    """
+    name = target.strip()
+    if match := _LINK_TITLE.fullmatch(name):
+        name = match[1]
+    if name.startswith("<") and name.endswith(">"):
+        name = name[1:-1]
+    decoded = unquote(name)
+    return (name,) if decoded == name else (name, decoded)
 
 
 def create_page_break(

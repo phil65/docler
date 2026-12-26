@@ -6,7 +6,7 @@ import mimetypes
 import os.path
 import re
 from typing import TYPE_CHECKING, Any, Literal
-from urllib.parse import quote, unquote
+from urllib.parse import unquote
 
 from pydantic import Field
 from schemez import MimeType, Schema
@@ -14,7 +14,7 @@ import upath
 
 from docler.log import get_logger
 from docler.markdown.image import Image
-from docler.markdown.utils import create_image_reference
+from docler.markdown.utils import create_image_reference, image_link_names
 
 
 if TYPE_CHECKING:
@@ -27,18 +27,7 @@ ImageReferenceFormat = Literal["inline_base64", "file_paths", "keep_internal"]
 
 # The delimiters are lines of their own: a value can contain "---".
 FRONTMATTER_PATTERN = re.compile(r"---[ \t\r]*\n(.*?\n)?---[ \t\r]*(?:\n|\Z)", re.DOTALL)
-_TITLE_SUFFIX_RE = re.compile(r"""^(.+?)\s+(?:"[^"]*"|'[^']*')$""")
 _URL_SCHEME_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*://")
-
-
-def _parse_image_target(raw_target: str) -> str:
-    """Extract the destination path or URL from a markdown image link target."""
-    target = raw_target.strip()
-    if match := _TITLE_SUFFIX_RE.match(target):
-        target = match.group(1).strip()
-    if target.startswith("<") and target.endswith(">"):
-        target = target[1:-1]
-    return target
 
 
 def _coerce_frontmatter_str(value: Any) -> str | None:
@@ -51,6 +40,7 @@ def _coerce_frontmatter_str(value: Any) -> str | None:
         parts = [str(item) for item in value if item is not None]
         return ", ".join(parts) if parts else None
     return str(value)
+
 
 MEDIA_SUFFIX = re.compile(
     r"\.(apng|avif|bmp|emf|gif|heic|heif|ico|jfif|jp2|jpe|jpeg|jpg|jpm|jpx|jxl|mj2|pbm|pgm|png|pnm"
@@ -178,7 +168,8 @@ class Document(Schema):
 
         def _parse_image_ref(match: re.Match[str]) -> None:
             img_id = match.group(1)
-            img_target = _parse_image_target(match.group(2))
+            names = image_link_names(match.group(2))
+            img_target = names[0]
             if img_id in image_ids_seen or not img_target:
                 return
             if img_target.startswith("data:"):
@@ -192,13 +183,11 @@ class Document(Schema):
                 # Remote URL: leave the link as-is
                 return
             elif load_images:
-                # Local file path reference; decode URL-encoded characters (e.g. %20)
-                rel_path = unquote(img_target)
-                img_path = _media_path(path.parent, rel_path)
-                if img_path is None:
-                    msg = "Not loading %r: only media files in the document's folder are"
-                    logger.warning(msg, img_target)
-                elif img_path.is_file():
+                # Local file path reference. Each spelling has to stay within the folder.
+                paths = [(name, _media_path(path.parent, name)) for name in names]
+                for name, img_path in paths:
+                    if img_path is None or not img_path.is_file():
+                        continue
                     mime_type = None
                     with contextlib.suppress(Exception):
                         mime_type, _ = mimetypes.guess_type(str(img_path))
@@ -207,17 +196,25 @@ class Document(Schema):
                         id=img_id,
                         content=content_bytes,
                         mime_type=mime_type or "application/octet-stream",
-                        filename=rel_path,
+                        filename=name,
                         metadata={"source_path": str(img_path)},
                     )
                     images.append(image)
                     image_ids_seen.add(img_id)
+                    return
+                if any(img_path is None for _, img_path in paths):
+                    msg = "Not loading %r: only media files in the document's folder are"
+                    logger.warning(msg, img_target)
 
         for match in image_pattern.finditer(content):
             _parse_image_ref(match)
 
-        raw_meta = frontmatter.get("metadata")
-        metadata = raw_meta if isinstance(raw_meta, dict) else {}
+        metadata = frontmatter.get("metadata")
+        if not isinstance(metadata, dict):
+            if metadata is not None:
+                msg = "Ignoring the front matter metadata of %s: it is a %s, not a mapping"
+                logger.warning(msg, path, type(metadata).__name__)
+            metadata = {}
 
         # Remove frontmatter from content if present
         doc = cls(
@@ -342,23 +339,17 @@ class Document(Schema):
             # Replace image references with base64 data URLs
             for image in self.images:
                 if image.filename and image.content:
-                    raw_path = re.escape(image.filename)
-                    encoded_path = re.escape(quote(image.filename, safe="/"))
-                    dest_pattern = (
-                        f"(?:{raw_path}|{encoded_path})" if encoded_path != raw_path else raw_path
-                    )
-                    pattern = (
-                        rf"!\[{re.escape(image.id)}\]\(\s*"
-                        rf"(?:<{dest_pattern}>|{dest_pattern})"
-                        r"""(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)"""
-                    )
                     data_url = image.to_base64_url()
                     replacement = create_image_reference(image.id, data_url)
-                    processed_content = re.sub(
-                        pattern,
-                        lambda _, rep=replacement: rep,
-                        processed_content,
-                    )
+
+                    def _inline(match: re.Match[str], image=image, replacement=replacement) -> str:
+                        is_link = image.filename in image_link_names(match.group(1))
+                        return replacement if is_link else match.group()
+
+                    # The filename itself can contain a ")".
+                    target = rf"<?(?:{re.escape(image.filename)})?[^)]*"
+                    pattern = rf"!\[{re.escape(image.id)}\]\(({target})\)"
+                    processed_content = re.sub(pattern, _inline, processed_content)
 
         # Combine frontmatter and processed content
         return frontmatter_content + processed_content

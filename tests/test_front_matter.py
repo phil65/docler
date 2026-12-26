@@ -81,3 +81,14 @@ async def test_front_matter_coerces_common_yaml_types(tmp_path: Path):
     assert doc.author == "Ann, Bob"
     assert doc.metadata == {}
     assert doc.content == "body"
+
+
+async def test_metadata_that_is_no_mapping_is_logged(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+):
+    doc = await _load(tmp_path / "doc.md", "---\nmetadata: [draft, internal]\n---\nbody")
+    assert doc.metadata == {}
+    assert "Ignoring the front matter metadata" in caplog.text
+    caplog.clear()
+    await _load(tmp_path / "doc.md", "---\nmetadata:\n---\nbody")
+    assert not caplog.text
