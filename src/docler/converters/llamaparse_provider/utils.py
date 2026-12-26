@@ -21,9 +21,7 @@ def process_response(
     # One client for all images: their downloads reuse the connection.
     with httpx2.Client(headers=headers, timeout=60.0) as client:
         for page_num, page in enumerate(pages, start=1):
-            if page.get("md"):
-                content_parts.append(create_page_break(next_page=page_num))
-                content_parts.append(page["md"])
+            page_markdown = page.get("md")
             for img in page.get("images", []):
                 id_ = f"img-{len(images)}"
                 asset_name = img["name"]
@@ -39,4 +37,9 @@ def process_response(
                 mime = guess_mime_type(filename) or f"image/{img_type}"
                 image = Image(id=id_, content=response.content, mime_type=mime, filename=filename)
                 images.append(image)
+                if page_markdown:
+                    page_markdown = page_markdown.replace(f"]({asset_name})", f"]({filename})")
+            if page_markdown:
+                content_parts.append(create_page_break(next_page=page_num))
+                content_parts.append(page_markdown)
     return content_parts, images
