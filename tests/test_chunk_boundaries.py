@@ -40,3 +40,15 @@ def test_metadata_that_is_not_json_is_left_out():
     [(meta, text)] = split_markdown_by_chunks(marked.content)
     assert meta == {"chunk_id": 0, "header": "Intro"}
     assert text == CONTENT
+
+
+async def test_chunk_boundary_escapes_html_comment_close():
+    from docler.markdown.utils import get_chunk_boundaries
+
+    doc = Document(content="# Flow A --> B\ntext")
+    marked = await MarkdownChunker().chunk_with_boundaries(doc)
+    boundaries = list(get_chunk_boundaries(marked.content))
+    assert boundaries == [{"chunk_id": 0, "header": "Flow A --> B", "level": 1}]
+    [(meta, text)] = split_markdown_by_chunks(marked.content)
+    assert meta["header"] == "Flow A --> B"
+    assert "text" in text

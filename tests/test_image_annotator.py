@@ -65,3 +65,19 @@ async def test_document_annotator_keeps_results_when_one_chunk_fails(
     doc = ChunkedDocument(content="t", chunks=chunks)
     await AIDocumentAnnotator(batch_size=5).annotate(doc)
     assert [c.metadata.get("annotated") for c in doc.chunks] == [True, None, True]
+
+
+async def test_image_annotator_updates_document_images(monkeypatch: pytest.MonkeyPatch):
+    from docler.chunkers.markdown_chunker import MarkdownChunker
+    from docler.markdown import Document
+
+    async def fake_process(self: AIImageAnnotator, image: Image) -> Image:
+        image.description = "A cat"
+        return image
+
+    monkeypatch.setattr(AIImageAnnotator, "_process_image", fake_process)
+    image = Image(id="x", content=b"PNG", mime_type="image/png", filename="x.png")
+    chunked = await MarkdownChunker().chunk(Document(content="![x](x.png)", images=[image]))
+    annotated = await AIImageAnnotator().annotate(chunked)
+    assert annotated.chunks[0].images[0].description == "A cat"
+    assert annotated.images[0].description == "A cat"

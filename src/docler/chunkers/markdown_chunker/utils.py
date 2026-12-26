@@ -3,6 +3,8 @@
 import re
 from typing import TYPE_CHECKING
 
+from docler.markdown.utils import image_link_names
+
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -20,9 +22,8 @@ def assign_images(content: str, all_images: list[Image]) -> tuple[str, list[Imag
     image_pattern = r"!\[([^\]]*)\]\(([^)]+)\)"
 
     for match in re.finditer(image_pattern, content):
-        image_path = match.group(2)
-        for image in all_images:
-            if image.filename == image_path:
+        for name in image_link_names(match.group(2)):
+            if image := next((i for i in all_images if i.filename == name), None):
                 chunk_images.append(image)
                 break
 

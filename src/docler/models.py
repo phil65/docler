@@ -32,7 +32,11 @@ class ChunkedDocument(Document):
             document: The source document
             chunks: List of chunks derived from the document
         """
-        return cls(**document.model_dump(), chunks=chunks)
+        data = {name: getattr(document, name) for name in Document.model_fields}
+        # Keep the same Image instances referenced by chunks instead of copying via model_dump.
+        data["images"] = list(document.images)
+        data["metadata"] = dict(document.metadata)
+        return cls(**data, chunks=chunks)
 
 
 # TextChunk (docler.markdown) only imports Image for type checking, so pydantic cannot

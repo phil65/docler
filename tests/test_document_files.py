@@ -49,6 +49,26 @@ async def test_encoded_names_do_not_lead_out_of_the_folder(folder: Path, name: s
     assert b"private" not in [image.content for image in doc.images]
 
 
+@pytest.mark.parametrize(
+    "name",
+    ["%2e%2e/notes.png", "images/%2e%2e%2F../notes.png", "<%2e%2e/notes.png> 'title'", "a%00b.png"],
+)
+async def test_refused_encoded_names_are_logged(
+    folder: Path, name: str, caplog: pytest.LogCaptureFixture
+):
+    (folder / "document.md").write_text(f"![a]({name})")
+    assert (await Document.from_directory(folder)).images == []
+    assert "Not loading" in caplog.text
+
+
+async def test_exports_create_no_folders_outside(folder: Path):
+    doc = Document(content="", images=[_image("../new/a.png"), _image("sub/a.png")])
+    await doc.export_to_directory(folder / "out")
+    await doc.export_to_markdown_file(folder / "out/x.md", inline_images=False)
+    assert (folder / "out/sub/a.png").read_bytes() == b"new"
+    assert not (folder / "new").exists()
+
+
 async def test_symlinks_out_of_the_folder_are_not_loaded(folder: Path):
     try:
         (folder / "a.png").symlink_to(folder.parent / "notes.png")

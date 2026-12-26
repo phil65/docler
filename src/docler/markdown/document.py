@@ -14,7 +14,7 @@ import upath
 
 from docler.log import get_logger
 from docler.markdown.image import Image
-from docler.markdown.utils import create_image_reference
+from docler.markdown.utils import create_image_reference, image_link_names
 
 
 if TYPE_CHECKING:
@@ -27,6 +27,20 @@ ImageReferenceFormat = Literal["inline_base64", "file_paths", "keep_internal"]
 
 # The delimiters are lines of their own: a value can contain "---".
 FRONTMATTER_PATTERN = re.compile(r"---[ \t\r]*\n(.*?\n)?---[ \t\r]*(?:\n|\Z)", re.DOTALL)
+_URL_SCHEME_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*://")
+
+
+def _coerce_frontmatter_str(value: Any) -> str | None:
+    """Coerce common YAML frontmatter values (numbers, lists) to a string."""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return value
+    if isinstance(value, list):
+        parts = [str(item) for item in value if item is not None]
+        return ", ".join(parts) if parts else None
+    return str(value)
+
 
 MEDIA_SUFFIX = re.compile(
     r"\.(apng|avif|bmp|emf|gif|heic|heif|ico|jfif|jp2|jpe|jpeg|jpg|jpm|jpx|jxl|mj2|pbm|pgm|png|pnm"
@@ -152,25 +166,28 @@ class Document(Schema):
         images: list[Image] = []
         image_ids_seen: set[str] = set()
 
-        def _parse_image_ref(match):
+        def _parse_image_ref(match: re.Match[str]) -> None:
             img_id = match.group(1)
-            img_url = match.group(2)
-            if img_id in image_ids_seen:
+            names = image_link_names(match.group(2))
+            img_target = names[0]
+            if img_id in image_ids_seen or not img_target:
                 return
-            image_ids_seen.add(img_id)
-            if img_url.startswith("data:"):
+            if img_target.startswith("data:"):
                 # Inline base64 image
-                mime_type = img_url.split(";")[0][5:]
-                b64_data = img_url.split(",", 1)[1]
+                mime_type = img_target.split(";")[0][5:]
+                b64_data = img_target.split(",", 1)[1]
                 image = Image(id=img_id, content=b64_data, mime_type=mime_type)
                 images.append(image)
+                image_ids_seen.add(img_id)
+            elif _URL_SCHEME_RE.match(img_target):
+                # Remote URL: leave the link as-is
+                return
             elif load_images:
-                # File path reference, try to load file if possible
-                img_path = _media_path(path.parent, img_url)
-                if img_path is None:
-                    msg = "Not loading %r: only media files in the document's folder are"
-                    logger.warning(msg, img_url)
-                elif img_path.exists():
+                # Local file path reference. Each spelling has to stay within the folder.
+                paths = [(name, _media_path(path.parent, name)) for name in names]
+                for name, img_path in paths:
+                    if img_path is None or not img_path.is_file():
+                        continue
                     mime_type = None
                     with contextlib.suppress(Exception):
                         mime_type, _ = mimetypes.guess_type(str(img_path))
@@ -179,35 +196,37 @@ class Document(Schema):
                         id=img_id,
                         content=content_bytes,
                         mime_type=mime_type or "application/octet-stream",
-                        filename=img_url,
+                        filename=name,
                         metadata={"source_path": str(img_path)},
                     )
                     images.append(image)
-                else:
-                    # Image file missing, skip or add as placeholder
-                    image = Image(
-                        id=img_id,
-                        content=b"",
-                        mime_type="application/octet-stream",
-                        filename=img_url,
-                        description="Image file not found",
-                    )
-                    images.append(image)
+                    image_ids_seen.add(img_id)
+                    return
+                if any(img_path is None for _, img_path in paths):
+                    msg = "Not loading %r: only media files in the document's folder are"
+                    logger.warning(msg, img_target)
 
         for match in image_pattern.finditer(content):
             _parse_image_ref(match)
+
+        metadata = frontmatter.get("metadata")
+        if not isinstance(metadata, dict):
+            if metadata is not None:
+                msg = "Ignoring the front matter metadata of %s: it is a %s, not a mapping"
+                logger.warning(msg, path, type(metadata).__name__)
+            metadata = {}
 
         # Remove frontmatter from content if present
         doc = cls(
             content=content,
             images=images,
-            title=frontmatter.get("title"),
-            author=frontmatter.get("author"),
+            title=_coerce_frontmatter_str(frontmatter.get("title")),
+            author=_coerce_frontmatter_str(frontmatter.get("author")),
             created=None,
             modified=None,
             source_path=str(path),
             mime_type=frontmatter.get("mime_type"),
-            metadata=frontmatter.get("metadata", {}),
+            metadata=metadata,
         )
         if created_val := frontmatter.get("created"):
             with contextlib.suppress(Exception):
@@ -319,12 +338,18 @@ class Document(Schema):
         if image_format == "inline_base64":
             # Replace image references with base64 data URLs
             for image in self.images:
-                if image.filename:
-                    escaped_filename = re.escape(image.filename)
-                    pattern = rf"!\[({re.escape(image.id)})\]\(({escaped_filename})\)"
+                if image.filename and image.content:
                     data_url = image.to_base64_url()
                     replacement = create_image_reference(image.id, data_url)
-                    processed_content = re.sub(pattern, replacement, processed_content)
+
+                    def _inline(match: re.Match[str], image=image, replacement=replacement) -> str:
+                        is_link = image.filename in image_link_names(match.group(1))
+                        return replacement if is_link else match.group()
+
+                    # The filename itself can contain a ")".
+                    target = rf"<?(?:{re.escape(image.filename)})?[^)]*"
+                    pattern = rf"!\[{re.escape(image.id)}\]\(({target})\)"
+                    processed_content = re.sub(pattern, _inline, processed_content)
 
         # Combine frontmatter and processed content
         return frontmatter_content + processed_content
@@ -335,6 +360,7 @@ class Document(Schema):
             if not image.filename or not image.content:  # no content: its file wasn't found
                 continue
             if path := _media_path(folder, image.filename):
+                path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(image.content)
             else:
                 msg = "Not saving image %r: %r is no name for a media file in the folder"
