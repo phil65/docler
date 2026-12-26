@@ -25,6 +25,11 @@ DOCLER_API_TOKEN=... docler api --host 0.0.0.0 --port 8000  # any other host nee
 
 `/health` and `/ready` need no token.
 
+Without a token the server answers 403 to web pages of other origins (an `Origin` header that
+is neither the server's own nor in `DOCLER_API_CORS_ORIGINS`) and to requests for a host name
+other than `localhost` or a loopback address: set a token to serve it behind a proxy under
+another name. Clients that aren't browsers send no `Origin`.
+
 ### Endpoints
 
 - **POST /v1/convert**: convert a document, and chunk it when a chunker config is given.
@@ -39,7 +44,12 @@ DOCLER_API_TOKEN=... docler api --host 0.0.0.0 --port 8000  # any other host nee
 Configs sent by clients cannot set `base_url` or `endpoint` (the URL that receives the
 server's API keys and the uploaded file): the server sets them through its environment
 (`UPSTAGE_BASE_URL`, `AZURE_DOC_INTELLIGENCE_ENDPOINT`, `DOCLING_REMOTE_ENDPOINT`). Such a
-config is rejected with 400.
+config is rejected with 400, as is one with any key that isn't in the config schema, at
+every nesting level, or a `model` of the form `import:package.attribute`.
+A `page_range` can have up to 100000 pages.
+
+Error responses name the config field or the kind of error, but don't repeat values the
+server read from its environment; details of failed provider requests are in the server log.
 
 ### Response of `/v1/convert`
 

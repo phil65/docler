@@ -3,13 +3,16 @@
 import contextlib
 from datetime import datetime
 import mimetypes
+import os.path
 import re
 from typing import TYPE_CHECKING, Any, Literal
+from urllib.parse import unquote
 
 from pydantic import Field
 from schemez import MimeType, Schema
 import upath
 
+from docler.log import get_logger
 from docler.markdown.image import Image
 from docler.markdown.utils import create_image_reference
 
@@ -18,10 +21,60 @@ if TYPE_CHECKING:
     from upath.types import JoinablePathLike
 
 
+logger = get_logger(__name__)
+
 ImageReferenceFormat = Literal["inline_base64", "file_paths", "keep_internal"]
 
 # The delimiters are lines of their own: a value can contain "---".
 FRONTMATTER_PATTERN = re.compile(r"---[ \t\r]*\n(.*?\n)?---[ \t\r]*(?:\n|\Z)", re.DOTALL)
+
+MEDIA_SUFFIX = re.compile(
+    r"\.(apng|avif|bmp|emf|gif|heic|heif|ico|jfif|jp2|jpe|jpeg|jpg|jpm|jpx|jxl|mj2|pbm|pgm|png|pnm"
+    r"|ppm|svg|tif|tiff|webp|wmf"
+    r"|aac|flac|m4a|mp3|oga|ogg|opus|wav|weba|wma"
+    r"|avi|m4v|mkv|mov|mp4|mpeg|mpg|ogv|webm|wmv"
+    r"|pdf)",
+    re.IGNORECASE,
+)
+"""Files that a document can load and save. A list of our own: what `mimetypes` takes for media
+depends on the system, and includes source code (`.ts`)."""
+
+
+def _leaves_url(name: str) -> bool:
+    """Whether a name leads out of a remote folder in a way that only the server's side sees.
+
+    HTTP clients decode `%2e%2e` to `..`. What follows `?` or `#` is no part of the path, so the
+    file has another type than the name says (`admin?x.png`).
+    """
+    decoded = unquote(name)
+    while decoded != name:
+        name, decoded = decoded, unquote(decoded)
+    return ".." in re.split(r"[/\\]", name) or "?" in name or "#" in name
+
+
+def _media_path(folder: upath.UPath, name: str) -> upath.UPath | None:
+    """Get the path of an image, audio, video or PDF file that a document names.
+
+    The document may come from anyone: None if the name has another type (`.bashrc`), leads
+    out of the folder (`../x.png`, an absolute path, a symlink) or names another storage.
+    """
+    try:
+        if folder.protocol not in {"", "file", "local"}:
+            if _leaves_url(name):
+                return None
+            path = folder / name
+            # UPath's own resolve() only normalizes; the one for HTTP sends requests.
+            inside = upath.UPath.resolve(folder) in upath.UPath.resolve(path).parents
+        else:
+            folder = upath.UPath(folder.path)
+            path = folder / name
+            # Compared as text first: resolving a network share would contact its server.
+            root = upath.UPath(os.path.normpath(str(folder.absolute())))
+            target = upath.UPath(os.path.normpath(str(path.absolute())))
+            inside = root in target.parents and root.resolve() in path.resolve().parents
+    except ValueError, OSError:  # another protocol, a null byte, a symlink loop
+        return None
+    return path if inside and MEDIA_SUFFIX.fullmatch(path.suffix) else None
 
 
 class Document(Schema):
@@ -61,6 +114,9 @@ class Document(Schema):
     @classmethod
     async def from_file(cls, file_path: JoinablePathLike, *, load_images: bool = True) -> Document:
         """Load a Document from a markdown file, parsing embedded images and metadata.
+
+        Only image, audio, video and PDF files in the file's folder are loaded; the links to
+        others stay as they are.
 
         Args:
             file_path: Path to the markdown file.
@@ -108,8 +164,11 @@ class Document(Schema):
                 images.append(image)
             elif load_images:
                 # File path reference, try to load file if possible
-                img_path = path.parent / img_url
-                if img_path.exists():
+                img_path = _media_path(path.parent, img_url)
+                if img_path is None:
+                    msg = "Not loading %r: only media files in the document's folder are"
+                    logger.warning(msg, img_url)
+                elif img_path.exists():
                     mime_type = None
                     with contextlib.suppress(Exception):
                         mime_type, _ = mimetypes.guess_type(str(img_path))
@@ -268,6 +327,17 @@ class Document(Schema):
         # Combine frontmatter and processed content
         return frontmatter_content + processed_content
 
+    def _save_images(self, folder: upath.UPath) -> None:
+        """Save the images with a filename to a folder."""
+        for image in self.images:
+            if not image.filename or not image.content:  # no content: its file wasn't found
+                continue
+            if path := _media_path(folder, image.filename):
+                path.write_bytes(image.content)
+            else:
+                msg = "Not saving image %r: %r is no name for a media file in the folder"
+                logger.warning(msg, image.id, image.filename)
+
     async def export_to_directory(
         self,
         output_dir: JoinablePathLike,
@@ -279,6 +349,7 @@ class Document(Schema):
 
         Saves the markdown content to 'document.md' and images to separate files
         within the specified directory. Assumes markdown content uses relative paths.
+        Images whose filename isn't one of a media file in the directory are left out.
 
         Args:
             output_dir: The directory path to export to.
@@ -298,11 +369,7 @@ class Document(Schema):
         md_path = dir_path / (md_filename or "document.md")
         md_path.write_text(markdown_content, encoding="utf-8")
 
-        # Save images
-        for image in self.images:
-            if image.filename:
-                img_path = dir_path / image.filename
-                img_path.write_bytes(image.content)
+        self._save_images(dir_path)
 
     async def export_to_markdown_file(
         self,
@@ -331,11 +398,8 @@ class Document(Schema):
         md_path.write_text(markdown_content, encoding="utf-8")
 
         # If not using inline images, save the image files
-        if not inline_images and self.images:
-            for image in self.images:
-                if image.filename:
-                    img_path = md_path.parent / image.filename
-                    img_path.write_bytes(image.content)
+        if not inline_images:
+            self._save_images(md_path.parent)
 
     def to_markdown(
         self,

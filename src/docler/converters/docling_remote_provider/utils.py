@@ -52,7 +52,7 @@ def process_response(document: dict[str, Any]) -> tuple[str, list[Image]]:
             img_data = match.group(3)
 
             image_id = f"img-{image_counter}"
-            filename = f"{image_id}.{img_type}"
+            filename = f"{image_id}.{img_type.split('+')[0].removeprefix('x-')}"  # svg+xml, x-emf
             image_counter += 1
             content = base64.b64decode(img_data)
             mime = f"image/{img_type}"

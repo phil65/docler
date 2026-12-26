@@ -95,7 +95,7 @@ class MarkdownChunkerConfig(BaseChunkerConfig):
     @model_validator(mode="after")
     def _check_overlap(self) -> MarkdownChunkerConfig:
         if self.chunk_overlap >= self.max_chunk_size:
-            msg = f"chunk_overlap ({self.chunk_overlap}) must be smaller than max_chunk_size"
+            msg = "chunk_overlap must be smaller than max_chunk_size"
             raise ValueError(msg)
         return self
 

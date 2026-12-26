@@ -17,6 +17,29 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 
+MAX_PAGES = 100_000
+"""The highest page number, and the most pages, of a page range."""
+
+
+def _check_page_count(page_range: PageRangeString) -> None:
+    """Refuse page ranges that take up too much memory, before they are expanded.
+
+    Raises:
+        ValueError: If the page range has too many pages.
+    """
+    count = 0
+    for part in page_range.split(","):
+        start, _, end = part.partition("-")
+        try:
+            first, last = int(start), int(end or start)
+        except ValueError:  # parse_page_range tells about the format
+            continue
+        count += max(0, last - first + 1)
+        if count > MAX_PAGES or max(first, last) > MAX_PAGES:
+            msg = f"Page ranges are limited to {MAX_PAGES} pages"
+            raise ValueError(msg)
+
+
 def parse_page_range(page_range: PageRangeString, shift: int = 0) -> set[int]:
     """Convert a page range string to a set of page numbers.
 
@@ -30,6 +53,7 @@ def parse_page_range(page_range: PageRangeString, shift: int = 0) -> set[int]:
     Raises:
         ValueError: If the page range format is invalid or a range ends before it starts.
     """
+    _check_page_count(page_range)
     if shift:
         page_range = shift_page_range(page_range, shift)
 

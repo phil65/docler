@@ -7,8 +7,10 @@ from weakref import WeakKeyDictionary
 
 import anyenv
 from fastapi import HTTPException
-from pydantic import TypeAdapter
+from pydantic import TypeAdapter, ValidationError
+from pypdf.errors import PyPdfError
 
+from docler.log import get_logger
 from docler.mime_types import guess_mime_type
 from docler.pdf_utils import get_pdf_info
 from docler_api.models import ConvertResponse, ImagesMode, build_response
@@ -20,10 +22,13 @@ if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
 
     from fastapi import UploadFile
+    from pydantic_core import ErrorDetails
 
     from docler.converters.base import DocumentConverter
     from docler.models import PageMetadata
 
+
+logger = get_logger(__name__)
 
 config_adapter = TypeAdapter[ConverterConfig](ConverterConfig)
 chunker_config_adapter = TypeAdapter[ChunkerConfig](ChunkerConfig)
@@ -77,6 +82,9 @@ def _find_server_only_fields(value: Any, path: str = "") -> list[str]:
         case dict():
             found = [f"{path}{k}" for k in value if str(k).lower() in SERVER_ONLY_FIELDS]
             for k, v in value.items():
+                # agentpool imports a model "import:package.attribute", which runs code.
+                if str(k).lower() == "model" and str(v).strip().lower().startswith("import:"):
+                    found.append(f"{path}{k} (import:...)")
                 found.extend(_find_server_only_fields(v, f"{path}{k}."))
             return found
         case list():
@@ -87,11 +95,44 @@ def _find_server_only_fields(value: Any, path: str = "") -> list[str]:
             return []
 
 
+def _set_by_client(config: Any, loc: tuple[int | str, ...]) -> bool:
+    """Whether an error location of a config points into the data the client sent."""
+    for part in loc:
+        match config:
+            case dict():
+                values = {str(k).lower(): v for k, v in config.items()}
+                key = str(part).lower()
+                if key in values:
+                    config = values[key]
+                elif part != config.get("type"):  # the type is part of a config's location
+                    return False
+            case list() if isinstance(part, int) and part < len(config):
+                config = config[part]
+            case _:
+                return True
+    return True
+
+
+def _describe_error(error: ErrorDetails, config: Any) -> str:
+    """Describe a validation error without its input.
+
+    Fields the client didn't send come from the server's environment: the message, which
+    can quote the value, is left out for them.
+    """
+    loc = error["loc"]
+    name = ".".join(str(part) for part in loc)
+    msg = error["msg"] if _set_by_client(config, loc) else "Invalid value set on the server"
+    return f"{name}: {msg}" if name else msg
+
+
 def parse_client_config[T](adapter: TypeAdapter[T], config: str) -> T:
     """Parse a config sent by a client, rejecting fields only the server may set.
 
+    Keys that aren't fields, such as the init arguments of pydantic-settings, are refused
+    by `ProviderConfig`.
+
     Raises:
-        HTTPException: 400 if the JSON is invalid or sets a server-only field.
+        HTTPException: 400 if the JSON is invalid or sets a server-only or unknown field.
     """
     try:
         config_dict = anyenv.load_json(config)
@@ -102,8 +143,26 @@ def parse_client_config[T](adapter: TypeAdapter[T], config: str) -> T:
         raise HTTPException(status_code=400, detail=detail)
     try:
         return adapter.validate_python(config_dict)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=f"Invalid config JSON: {e}") from e
+    except ValidationError as e:
+        errors = e.errors(include_url=False, include_context=False, include_input=False)
+        detail = "; ".join(_describe_error(error, config_dict) for error in errors)
+        raise HTTPException(status_code=400, detail=f"Invalid config: {detail}") from e
+
+
+def _describe_value_error(error: ValueError) -> str:
+    """Text of a conversion error for the client.
+
+    The text of other libraries' errors can hold the server's URLs and keys: of an error that
+    is or wraps one, only its type and HTTP status are told.
+    """
+    cause: BaseException | None = error
+    while cause:
+        if type(cause) is not ValueError and not isinstance(cause, PyPdfError):
+            logger.warning("Conversion failed", exc_info=error)
+            status = getattr(getattr(cause, "response", None), "status_code", None)
+            return type(cause).__name__ + (f" (HTTP {status})" if status else "")
+        cause = cause.__cause__
+    return str(error)
 
 
 def _mime_type(file: UploadFile) -> str:
@@ -149,12 +208,15 @@ async def convert(
     except HTTPException:
         raise
     except ValueError as e:
-        if "password" in str(e).lower():
-            status_code = 401 if "incorrect" in str(e).lower() else 400
-            raise HTTPException(status_code=status_code, detail=str(e)) from e
-        raise HTTPException(status_code=400, detail=f"Error during conversion: {e!s}") from e
+        text = _describe_value_error(e)
+        if "password" in text.lower():
+            status_code = 401 if "incorrect" in text.lower() else 400
+            raise HTTPException(status_code=status_code, detail=text) from e
+        raise HTTPException(status_code=400, detail=f"Error during conversion: {text}") from e
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error during conversion: {e!s}") from e
+        logger.exception("Conversion failed")
+        detail = f"Error during conversion: {type(e).__name__} (see the server log)"
+        raise HTTPException(status_code=500, detail=detail) from e
     return build_response(document, chunks, images)
 
 

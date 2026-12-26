@@ -43,8 +43,8 @@ One wheel, five top-level packages (`[tool.uv.build-backend] module-name`):
   are discriminated unions.
 - `src/docler_api/`: FastAPI app, `/v1/...` (`main.py`: `create_app`, endpoints;
   `routes.py` implementations; `models.py` the response shape, images listed once;
-  `guard.py` ASGI middleware for the bearer token and the upload limit, before the body
-  is read; `settings.py` the `DOCLER_API_*` env vars). Configs are passed as JSON strings
+  `guard.py` ASGI middleware for the bearer token, the origin check and the upload limit,
+  before the body is read; `settings.py` the `DOCLER_API_*` env vars). Configs are passed as JSON strings
   in multipart form fields.
 - `src/docler_mcp/server.py`: FastMCP server (`convert_to_markdown` tool).
 

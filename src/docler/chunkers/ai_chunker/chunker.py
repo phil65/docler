@@ -53,7 +53,8 @@ class AIChunker(TextChunker[AiChunkerConfig]):
         # prompt = CHUNKING_PROMPT.format(numbered_text=numbered_text)
         # response = await agent.run(prompt)
         agent: Agent[None] = Agent[None](model=self.model, system_prompt=self.system_prompt)
-        prompt = self.user_prompt.format(numbered_text=numbered_text)
+        # Not `format`: clients send the prompt, "{numbered_text:>9999999999}" takes all memory.
+        prompt = self.user_prompt.replace("{numbered_text}", numbered_text)
         chunks = await agent.talk.extract_multiple(text, Chunk, prompt=prompt)
         return Chunks(chunks=chunks)
 

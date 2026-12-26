@@ -308,3 +308,18 @@ class TestGetPdfInfo:
         """Test getting info from invalid PDF data."""
         with pytest.raises(ValueError, match="Failed to get PDF info"):
             get_pdf_info(b"invalid_pdf_data")
+
+
+@pytest.mark.parametrize(
+    "page_range", ["1-1000000", "1,1000000", "x,1-1000000", "1-60000,1-60000", "1-1_000_000"]
+)
+@pytest.mark.parametrize("shift", [0, -1])
+def test_page_ranges_with_too_many_pages(page_range: str, shift: int):
+    """Huge page ranges are refused before they are expanded."""
+    with pytest.raises(ValueError, match="limited to 100000 pages"):
+        parse_page_range(page_range, shift=shift)
+
+
+def test_page_ranges_beyond_the_end():
+    """An end far beyond that of usual documents is fine."""
+    assert max(parse_page_range("5-9999,1-99")) == 9999  # noqa: PLR2004
