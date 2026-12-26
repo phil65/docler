@@ -50,7 +50,10 @@ def fake_docling_serve(seen: list[dict[str, Any]]) -> FastAPI:
             raise HTTPException(422, f"unknown ocr_preset {ocr_preset}")
         body = await files[0].read()
         seen.append({
-            "pages": len(PdfReader(io.BytesIO(body)).pages),
+            "filename": files[0].filename,
+            "pages": len(PdfReader(io.BytesIO(body)).pages)
+            if files[0].content_type == "application/pdf"
+            else None,
             "from_formats": from_formats,
             "to_formats": to_formats,
             "image_export_mode": image_export_mode,
@@ -212,3 +215,9 @@ async def test_failed_conversion_reports_errors(monkeypatch: pytest.MonkeyPatch)
     converter = provider.DoclingRemoteConverter()
     with pytest.raises(ValueError, match="boom"):
         await converter._convert_async(io.BytesIO(PDF.read_bytes()), "application/pdf")
+
+
+async def test_office_upload_filename(seen: list[dict[str, Any]]):
+    converter = DoclingRemoteConfig().get_provider()
+    await converter._convert_async(io.BytesIO(b"office"), "application/vnd.oasis.opendocument.text")
+    assert seen[-1]["filename"] == "document.odt"

@@ -124,3 +124,8 @@ async def test_page_breaks_stay_after_previous_page_elements(
     doc = await UpstageConverter(api_key="k").convert_content(b"%PDF", "application/pdf")
     split_pages = [p.strip() for p in split_markdown_by_page(doc.content)[1:]]
     assert split_pages == expected_pages
+
+
+async def test_office_upload_filename(requests: list[httpx2.Request]):
+    await UpstageConverter(api_key="k").convert_content(b"office", "application/msword")
+    assert b'filename="document.doc"' in requests[0].content

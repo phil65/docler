@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 from docler.converters.base import ConverterResult, DocumentConverter
 from docler.markdown import Image, create_image_reference, create_page_break
+from docler.mime_types import guess_extension
 from docler.pdf_utils import extract_pdf_pages, parse_page_range
 from docler.utils import get_api_key
 from docler_config.converter_configs import UPSTAGE_BASE_URL, UpstageConfig
@@ -112,8 +113,8 @@ class UpstageConverter(DocumentConverter[UpstageConfig]):
                 self.logger.warning(msg, mime_type)
         headers = {"Authorization": f"Bearer {self.api_key}"}
         # Use a generic filename since we don't have path info
-        ext = mime_type.split("/")[-1]
-        filename = f"document.{ext}"
+        ext = guess_extension(mime_type) or f".{mime_type.split('/')[-1]}"
+        filename = f"document{ext}"
         files = {"document": (filename, file_content, mime_type)}
         form_data = {
             "ocr": self.ocr,

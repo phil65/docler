@@ -7,6 +7,8 @@ import threading
 import pytest
 
 from docler.converters.datalab_provider import utils
+from docler.converters.datalab_provider.provider import DataLabConverter
+from docler.mime_types import DOCX_MIME_TYPE
 
 
 class _Server(ThreadingHTTPServer):
@@ -16,6 +18,7 @@ class _Server(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", 0), _Handler)
         self.connections = 0
         self.polls = 0
+        self.upload = b""
         self.api_keys: list[str | None] = []
 
 
@@ -39,7 +42,7 @@ class _Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_POST(self) -> None:
-        self.rfile.read(int(self.headers.get("Content-Length", "0")))
+        self.server.upload = self.rfile.read(int(self.headers.get("Content-Length", "0")))
         self.server.api_keys.append(self.headers.get("X-Api-Key"))
         base = f"http://127.0.0.1:{self.server.server_address[1]}"
         self._json({"success": True, "request_check_url": f"{base}/check/1"})
@@ -70,3 +73,8 @@ async def test_get_response_submits_and_polls_over_one_connection(server: _Serve
     assert server.polls == 3  # noqa: PLR2004
     assert server.api_keys == ["key"] * 4
     assert server.connections == 1
+
+
+async def test_office_upload_filename(server: _Server):
+    await DataLabConverter(api_key="key").convert_content(b"office", DOCX_MIME_TYPE)
+    assert b'filename="document.docx"' in server.upload
