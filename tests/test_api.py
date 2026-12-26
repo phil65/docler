@@ -5,6 +5,7 @@ import base64
 import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from weakref import WeakKeyDictionary
 
 import httpx2
 import pytest
@@ -362,7 +363,7 @@ async def test_local_converter_is_cached_and_serialized(
     client: httpx2.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ):
     """Concurrent requests for a local converter share one instance and run one at a time."""
-    monkeypatch.setattr(routes, "_cached_converter", None)
+    monkeypatch.setattr(routes, "_local_slots", WeakKeyDictionary())
     seen: list[DocumentConverter] = []
     active = 0
     peak_active = 0
@@ -378,10 +379,11 @@ async def test_local_converter_is_cached_and_serialized(
 
     monkeypatch.setattr(DocumentConverter, "convert_content", slow_convert)
     marker = '{"type": "marker"}'
+    marker_other = '{"type": "marker", "dpi": 300}'
     n_requests = 6
 
-    async def post_one() -> httpx2.Response:
-        data = {"converter": marker}
+    async def post_one(config: str = marker) -> httpx2.Response:
+        data = {"converter": config}
         return await client.post("/v1/convert", files=_files(), data=data, headers=AUTH)
 
     responses = await asyncio.gather(*(post_one() for _ in range(n_requests)))
@@ -394,12 +396,17 @@ async def test_local_converter_is_cached_and_serialized(
     assert follow_up.status_code == 200  # noqa: PLR2004
     assert seen[-1] is seen[0]
 
+    # Different settings share the slot: no two sets of models at work
+    responses = await asyncio.gather(*(post_one(c) for c in (marker, marker_other) * 3))
+    assert all(r.status_code == 200 for r in responses)  # noqa: PLR2004
+    assert peak_active == 1
+
 
 async def test_local_converter_cache_replaces_on_new_config_and_ignores_remote(
     client: httpx2.AsyncClient, sent: list[Any], monkeypatch: pytest.MonkeyPatch
 ):
     """Cache keeps only the latest local converter and is not evicted by remote converters."""
-    monkeypatch.setattr(routes, "_cached_converter", None)
+    monkeypatch.setattr(routes, "_local_slots", WeakKeyDictionary())
     marker_low = '{"type": "marker", "dpi": 150}'
     marker_high = '{"type": "marker", "dpi": 300}'
 

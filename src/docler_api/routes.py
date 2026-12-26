@@ -1,8 +1,7 @@
 """API route implementations for Docler."""
 
 import asyncio
-from contextlib import nullcontext
-from dataclasses import dataclass, field
+from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 from weakref import WeakKeyDictionary
 
@@ -18,6 +17,8 @@ from docler_config.converter_configs import ConverterConfig
 
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncGenerator
+
     from fastapi import UploadFile
 
     from docler.converters.base import DocumentConverter
@@ -34,50 +35,41 @@ chunker_config_adapter = TypeAdapter[ChunkerConfig](ChunkerConfig)
 SERVER_ONLY_FIELDS = frozenset({"base_url", "endpoint"})
 
 
-@dataclass(slots=True)
-class _CachedConverter:
-    """Cached single-concurrency local converter with per-loop serialization."""
+class _LocalSlot:
+    """Local models are loaded and used one at a time, and the last converter is kept.
 
-    key: str
-    provider: DocumentConverter[Any]
-    semaphores: WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore] = field(
-        default_factory=WeakKeyDictionary
-    )
+    One for each event loop.
+    """
 
-    def get_semaphore(self) -> asyncio.Semaphore:
-        loop = asyncio.get_running_loop()
-        if (semaphore := self.semaphores.get(loop)) is None:
-            semaphore = asyncio.Semaphore(1)
-            self.semaphores[loop] = semaphore
-        return semaphore
+    def __init__(self) -> None:
+        self.lock = asyncio.Lock()
+        self.key: str | None = None
+        self.converter: DocumentConverter[Any] | None = None
 
 
-_cached_converter: _CachedConverter | None = None
-_cache_locks: WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = WeakKeyDictionary()
+_local_slots: WeakKeyDictionary[asyncio.AbstractEventLoop, _LocalSlot] = WeakKeyDictionary()
 
 
-def _get_cache_lock() -> asyncio.Lock:
-    loop = asyncio.get_running_loop()
-    if (lock := _cache_locks.get(loop)) is None:
-        lock = asyncio.Lock()
-        _cache_locks[loop] = lock
-    return lock
+@asynccontextmanager
+async def _open_converter(config: ConverterConfig) -> AsyncGenerator[DocumentConverter[Any]]:
+    """A converter for one document.
 
-
-async def _get_converter(
-    converter_config: ConverterConfig,
-) -> tuple[DocumentConverter[Any], asyncio.Semaphore | None]:
-    """Return a converter instance and an optional semaphore for local-model serialization."""
-    global _cached_converter
-    key = converter_config.model_dump_json()
-    async with _get_cache_lock():
-        if _cached_converter is not None and _cached_converter.key == key:
-            return _cached_converter.provider, _cached_converter.get_semaphore()
-        provider = converter_config.get_provider()
-        if getattr(provider, "MAX_CONCURRENCY", None) == 1:
-            _cached_converter = _CachedConverter(key=key, provider=provider)
-            return provider, _cached_converter.get_semaphore()
-        return provider, None
+    Converters that take one document at a time keep their models (GBs), so the last one is used
+    again for the same config. All of them share one slot, whatever their config is. Creating a
+    converter doesn't load the models yet.
+    """
+    key = config.model_dump_json()
+    slot = _local_slots.setdefault(asyncio.get_running_loop(), _LocalSlot())
+    converter = None if slot.key == key else config.get_provider()
+    if converter is not None and converter.MAX_CONCURRENCY > 1:
+        yield converter
+        return
+    async with slot.lock:
+        if slot.key != key or slot.converter is None:  # Also if replaced while waiting
+            slot.key = slot.converter = None  # Free the old models before new ones are loaded
+            slot.converter = converter or config.get_provider()
+            slot.key = key
+        yield slot.converter
 
 
 def _find_server_only_fields(value: Any, path: str = "") -> list[str]:
@@ -143,8 +135,7 @@ async def convert(
     chunker_config = parse_client_config(chunker_config_adapter, chunker) if chunker else None
     content = await file.read()
     try:
-        provider, semaphore = await _get_converter(converter_config)
-        async with semaphore if semaphore is not None else nullcontext():
+        async with _open_converter(converter_config) as provider:
             document = await provider.convert_content(
                 content=content,
                 mime_type=_mime_type(file),
