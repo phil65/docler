@@ -1,5 +1,6 @@
 """Tests for the HTTP API (no network: converters are faked)."""
 
+import asyncio
 import base64
 import json
 from pathlib import Path
@@ -10,6 +11,7 @@ import pytest
 
 from docler.converters.base import DocumentConverter
 from docler.markdown import Document, Image, create_image_reference
+from docler_api import routes
 from docler_api.main import create_app
 from docler_api.settings import ApiSettings, check_bind
 
@@ -354,3 +356,59 @@ def test_cli_api_passes_an_import_string(reload: bool, monkeypatch: pytest.Monke
     assert app == "docler_api.main:create_app"
     assert kwargs["factory"] is True
     assert kwargs["reload"] is reload
+
+
+async def test_local_converter_is_cached_and_serialized(
+    client: httpx2.AsyncClient, monkeypatch: pytest.MonkeyPatch
+):
+    """Concurrent requests for a local converter share one instance and run one at a time."""
+    monkeypatch.setattr(routes, "_cached_converter", None)
+    seen: list[DocumentConverter] = []
+    active = 0
+    peak_active = 0
+
+    async def slow_convert(self: DocumentConverter, *_: Any, **__: Any) -> Document:
+        nonlocal active, peak_active
+        active += 1
+        peak_active = max(peak_active, active)
+        seen.append(self)
+        await asyncio.sleep(0.02)
+        active -= 1
+        return Document(content="# ok", images=[], title="doc.pdf")
+
+    monkeypatch.setattr(DocumentConverter, "convert_content", slow_convert)
+    marker = '{"type": "marker"}'
+    n_requests = 6
+
+    async def post_one() -> httpx2.Response:
+        data = {"converter": marker}
+        return await client.post("/v1/convert", files=_files(), data=data, headers=AUTH)
+
+    responses = await asyncio.gather(*(post_one() for _ in range(n_requests)))
+    assert all(r.status_code == 200 for r in responses)  # noqa: PLR2004
+    assert len(seen) == n_requests
+    assert len({id(c) for c in seen}) == 1
+    assert peak_active == 1
+
+    follow_up = await post_one()
+    assert follow_up.status_code == 200  # noqa: PLR2004
+    assert seen[-1] is seen[0]
+
+
+async def test_local_converter_cache_replaces_on_new_config_and_ignores_remote(
+    client: httpx2.AsyncClient, sent: list[Any], monkeypatch: pytest.MonkeyPatch
+):
+    """Cache keeps only the latest local converter and is not evicted by remote converters."""
+    monkeypatch.setattr(routes, "_cached_converter", None)
+    marker_low = '{"type": "marker", "dpi": 150}'
+    marker_high = '{"type": "marker", "dpi": 300}'
+
+    for cfg in (marker_low, UPSTAGE, marker_low, marker_high, marker_high, marker_low):
+        data = {"converter": cfg}
+        response = await client.post("/v1/convert", files=_files(), data=data, headers=AUTH)
+        assert response.status_code == 200, response.text  # noqa: PLR2004
+
+    assert sent[2] is sent[0]  # marker_low survived an intervening remote upstage call
+    assert sent[3] is not sent[0]  # marker_high replaced marker_low
+    assert sent[4] is sent[3]  # marker_high was reused
+    assert sent[5] is not sent[0]  # old marker_low was evicted once marker_high took the slot
