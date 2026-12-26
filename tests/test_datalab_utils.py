@@ -9,6 +9,13 @@ import pytest
 from docler.converters.datalab_provider import utils
 
 
+def test_page_breaks_around_empty_pages():
+    markdown = "first\n\n{1}-----\n\n{2}-----\n\n{3}-----\n\nlast"
+    content, _ = utils.process_response({"markdown": markdown})
+    markers = [utils.create_page_break(next_page=n) for n in (2, 3, 4)]
+    assert content == "\n\n".join(["first", *markers, "last"])
+
+
 class _Server(ThreadingHTTPServer):
     daemon_threads = True
 

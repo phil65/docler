@@ -92,12 +92,13 @@ def process_response(result: dict[str, Any]) -> tuple[str, list[Image]]:
     # Convert DataLab page break format to standard format
     # DataLab uses a format like "{2}--------------" when paginate=True
     # Make pattern flexible to handle variations in spacing and dash count
-    page_break_pattern = r"(?:^|\n\n)\s*\{(\d+)\}\s*-+\s*\n\n"
+    page_break_pattern = r"(?:^|\n\n)\s*\{(\d+)\}\s*-+\s*?(?=\n\n)"
 
     def replace_page_break(match: re.Match[str]) -> str:
         try:
             page_num = int(match.group(1))
-            return create_page_break(next_page=page_num + 1, newline_separators=2)
+            # Leave the trailing blank line for the next marker on an empty page.
+            return "\n\n" + create_page_break(next_page=page_num + 1)
         except (ValueError, IndexError) as e:
             logger.warning("Failed to parse page number from page break marker: %s", e)
             # Return the original match if we can't parse it
