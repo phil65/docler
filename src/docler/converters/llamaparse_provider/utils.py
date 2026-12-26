@@ -3,6 +3,7 @@ from typing import Any
 import httpx2
 
 from docler.markdown import Image, create_page_break
+from docler.mime_types import guess_mime_type
 
 
 IMAGE_TYPES = {"jpg", "jpeg", "png", "gif", "webp", "svg"}
@@ -35,7 +36,7 @@ def process_response(
                     if extension in IMAGE_TYPES:
                         img_type = extension
                 filename = f"{id_}.{img_type}"
-                mime = f"image/{img_type}"
+                mime = guess_mime_type(filename) or f"image/{img_type}"
                 image = Image(id=id_, content=response.content, mime_type=mime, filename=filename)
                 images.append(image)
     return content_parts, images

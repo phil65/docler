@@ -9,6 +9,7 @@ import anyenv
 
 from docler.log import get_logger
 from docler.markdown import Image, create_image_reference, create_page_break
+from docler.mime_types import guess_mime_type
 from docler.utils import pil_to_bytes
 
 
@@ -123,7 +124,7 @@ def process_response(result: dict[str, Any]) -> tuple[str, list[Image]]:
                 if img_data.startswith("data:"):
                     img_data = img_data.split(",", 1)[1]
                 content = base64.b64decode(img_data)
-            mime = f"image/{ext}"
+            mime = guess_mime_type(fname) or f"image/{ext}"
             image = Image(id=img_id, content=content, mime_type=mime, filename=fname)
             images.append(image)
 

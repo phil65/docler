@@ -70,3 +70,11 @@ async def test_get_response_submits_and_polls_over_one_connection(server: _Serve
     assert server.polls == 3  # noqa: PLR2004
     assert server.api_keys == ["key"] * 4
     assert server.connections == 1
+
+
+@pytest.mark.parametrize(
+    ("name", "mime"), [("photo.JPG", "image/jpeg"), ("plot.svg", "image/svg+xml")]
+)
+def test_image_mime_type(name: str, mime: str):
+    _, images = utils.process_response({"markdown": "", "images": {name: "SU1H"}})
+    assert images[0].mime_type == mime
