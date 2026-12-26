@@ -58,6 +58,8 @@ def _media_path(folder: upath.UPath, name: str) -> upath.UPath | None:
     The document may come from anyone: None if the name has another type (`.bashrc`), leads
     out of the folder (`../x.png`, an absolute path, a symlink) or names another storage.
     """
+    if "\0" in name:  # Windows only refuses it when the file is opened
+        return None
     try:
         if folder.protocol not in {"", "file", "local"}:
             if _leaves_url(name):
@@ -72,7 +74,7 @@ def _media_path(folder: upath.UPath, name: str) -> upath.UPath | None:
             root = upath.UPath(os.path.normpath(str(folder.absolute())))
             target = upath.UPath(os.path.normpath(str(path.absolute())))
             inside = root in target.parents and root.resolve() in path.resolve().parents
-    except ValueError, OSError:  # another protocol, a null byte, a symlink loop
+    except ValueError, OSError:  # another protocol, a symlink loop
         return None
     return path if inside and MEDIA_SUFFIX.fullmatch(path.suffix) else None
 
