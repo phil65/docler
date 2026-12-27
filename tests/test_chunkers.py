@@ -3,7 +3,7 @@
 import pytest
 
 from docler.chunkers.markdown_chunker import MarkdownChunker
-from docler.markdown import Document, Image
+from docler.markdown import Document, Image, create_page_break
 
 
 MIME = "image/png"
@@ -212,6 +212,34 @@ async def test_inline_code_in_three_backticks_does_not_open_a_fence():
     content = "# One\n```pip install x``` installs it\n# Two\n```\n# code\n```\n# Three"
     chunks = await MarkdownChunker().split(Document(content=content))
     assert [c.metadata["header"] for c in chunks] == ["One", "Two", "Three"]
+
+
+async def test_fallback_split_keeps_image_links_and_comments_intact():
+    image = Image(id="x", content=b"x", mime_type=MIME, filename="revenue.png")
+    link = (
+        "![Quarterly revenue by region, in thousands of euros, without the "
+        f"discontinued units]({image.filename})"
+    )
+    chunker = MarkdownChunker()
+    for offset in range(0, 300, 3):
+        prefix = "word " * 270 + "x" * offset
+        suffix = "word " * 300
+        img_doc = Document(content=f"{prefix} {link} {suffix}", images=[image])
+        img_chunks = await chunker.split(img_doc)
+        assert any(c.images for c in img_chunks), f"image lost at offset {offset}"
+
+        pb_doc = Document(content=f"{prefix}\n\n{create_page_break(2)}\n\n{suffix}")
+        pb_chunks = await chunker.split(pb_doc)
+        assert all(c.content.count("<!--") == c.content.count("-->") for c in pb_chunks), (
+            f"comment split at offset {offset}"
+        )
+
+
+async def test_leading_page_break_before_header_creates_no_empty_chunk():
+    doc = Document(content=f"{create_page_break(1)}\n\n# Title\ntext")
+    chunks = await MarkdownChunker().split(doc)
+    assert [c.content for c in chunks] == ["Title\n\ntext"]
+    assert [c.page_number for c in chunks] == [1]
 
 
 if __name__ == "__main__":

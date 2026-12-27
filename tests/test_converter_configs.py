@@ -1,10 +1,12 @@
 """Converter configs read their own provider's env vars."""
 
-from pydantic import ValidationError
+from pydantic import TypeAdapter
 from pydantic_core import PydanticUndefined
 import pytest
 
 from docler.converters.llamaparse_provider import LlamaParseConverter
+from docler.processors.ai_processor import LLMProofReader
+from docler_config.chunker_configs import AiChunkerConfig, ChunkerConfig
 from docler_config.converter_configs import (
     AzureConfig,
     BaseConverterConfig,
@@ -50,24 +52,27 @@ def _config_classes(cls: type[ProviderConfig] = ProviderConfig) -> list[type[Pro
     return [c for c in subclasses if c.model_fields["type"].default is not PydanticUndefined]
 
 
-def _create(cls: type[ProviderConfig]) -> ProviderConfig | str:
-    try:
-        return cls()
-    except ValidationError as e:  # AiChunkerConfig refuses its own default model
-        return str(e)
-
-
 @pytest.mark.parametrize("cls", _config_classes(), ids=lambda cls: cls.__name__)
 def test_configs_ignore_general_env_names(
     cls: type[ProviderConfig], monkeypatch: pytest.MonkeyPatch
 ):
     # TYPE, MODEL, LANGUAGES, ... are common names in CI jobs and containers.
-    config = _create(cls)
+    config = cls()
     for name in cls.model_fields:
         monkeypatch.setenv(name.upper(), "something-else")
-    assert _create(cls) == config
+    assert cls() == config
     prefixes = [c.model_config.get("env_prefix") for c in _config_classes()]
     assert prefixes.count(cls.model_config.get("env_prefix")) == 1
+
+
+def test_ai_chunker_config_default_model_is_valid():
+    config = AiChunkerConfig()
+    assert config.type == "ai"
+    assert isinstance(config.model, str)
+    validated = TypeAdapter(ChunkerConfig).validate_python({"type": "ai"})
+    assert validated == config
+    reader = LLMProofReader(chunker="ai")
+    assert reader.chunker_config == config
 
 
 def test_config_fields_are_read_with_the_prefix(monkeypatch: pytest.MonkeyPatch):

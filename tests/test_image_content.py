@@ -163,3 +163,73 @@ def test_filenames_with_parentheses_are_inlined():
     markdown = doc.to_markdown(inline_images=True)
     assert markdown.startswith("![x](data:image/png;base64,")
     assert markdown.endswith(") ![x](b.png)")
+
+
+async def test_from_file_repeated_empty_alt_and_parentheses(tmp_path: Path):
+    for name in ("a.png", "b.png", "c (1).png"):
+        (tmp_path / name).write_bytes(PNG)
+
+    async def load_and_check(markdown: str) -> tuple[Document, list[str], list[str]]:
+        md_file = tmp_path / "document.md"
+        md_file.write_text(markdown, encoding="utf-8")
+        doc = await Document.from_file(md_file)
+        out = tmp_path / f"out-{abs(hash(markdown))}"
+        await doc.export_to_directory(out)
+        chunks = await MarkdownChunker().split(doc)
+        exported = sorted(p.name for p in out.glob("*.png"))
+        in_chunks = [i.filename or "" for c in chunks for i in c.images]
+        return doc, exported, in_chunks
+
+    # Repeated alt text on two different files loads both with distinct IDs.
+    doc, exported, in_chunks = await load_and_check("![image](a.png) ![image](b.png)")
+    assert exported == ["a.png", "b.png"]
+    assert in_chunks == ["a.png", "b.png"]
+    assert len({img.id for img in doc.images}) == 2  # noqa: PLR2004
+    assert doc.to_markdown(inline_images=True).count("data:image/png;base64,") == 2  # noqa: PLR2004
+
+    # Same file referenced with two different alt texts is loaded once, both links inline.
+    doc, exported, in_chunks = await load_and_check("![one](a.png) ![two](a.png)")
+    assert len(doc.images) == 1
+    assert exported == ["a.png"]
+    assert in_chunks == ["a.png"]
+    assert doc.to_markdown(inline_images=True).count("data:image/png;base64,") == 2  # noqa: PLR2004
+
+    # Empty alt text loads, exports, chunks, and inlines.
+    doc, exported, in_chunks = await load_and_check("![](a.png)")
+    assert exported == ["a.png"]
+    assert in_chunks == ["a.png"]
+    assert doc.images[0].id
+    assert doc.to_markdown(inline_images=True).startswith("![](data:image/png;base64,")
+
+    # Filename containing balanced parentheses loads, exports, chunks, and inlines.
+    doc, exported, in_chunks = await load_and_check("![x](c (1).png)")
+    assert exported == ["c (1).png"]
+    assert in_chunks == ["c (1).png"]
+    assert doc.to_markdown(inline_images=True).startswith("![x](data:image/png;base64,")
+
+
+async def test_from_file_data_urls_percent_encoded_and_malformed(tmp_path: Path):
+    svg_md = tmp_path / "svg.md"
+    svg_md.write_text("![logo](data:image/svg+xml,%3Csvg/%3E)", encoding="utf-8")
+    svg_doc = await Document.from_file(svg_md)
+    assert len(svg_doc.images) == 1
+    assert svg_doc.images[0].mime_type == "image/svg+xml"
+    assert svg_doc.images[0].content == b"<svg/>"
+
+    for bad_md_text in (
+        "![logo](data:image/png)",
+        "![logo](data:image/png;base64,!!!not-base64!!!)",
+        "![logo](data:not_a_mime_type,hello)",
+    ):
+        bad_md = tmp_path / "bad.md"
+        bad_md.write_text(bad_md_text, encoding="utf-8")
+        bad_doc = await Document.from_file(bad_md)
+        assert bad_doc.images == []
+        assert bad_doc.content == bad_md_text
+
+
+def test_inline_images_matches_custom_alt_text():
+    image = Image(id="img-0", content=PNG, mime_type="image/jpeg", filename="img-0.jpg")
+    doc = Document(content="![Revenue chart](img-0.jpg)", images=[image])
+    inlined = doc.to_markdown(inline_images=True)
+    assert inlined.startswith("![Revenue chart](data:image/jpeg;base64,")

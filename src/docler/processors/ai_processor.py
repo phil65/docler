@@ -6,6 +6,7 @@ from schemez import Schema
 
 from docler.common_types import DEFAULT_PROOF_READER_MODEL
 from docler.diffs import generate_all_diffs
+from docler.log import get_logger
 from docler.markdown import Document
 from docler.processors.base import DocumentProcessor
 from docler.utils import add_line_numbers
@@ -23,9 +24,13 @@ from docler_config.processor_configs import (
 
 
 if TYPE_CHECKING:
+    from typing import Any
+
     from docler.markdown import TextChunk
     from docler_config.chunker_configs import ChunkerConfig, ChunkerShorthand
 
+
+logger = get_logger(__name__)
 
 MAX_CONCURRENT_REQUESTS = 5
 """How many chunks are proof-read at the same time."""
@@ -179,6 +184,7 @@ class LLMProofReader(DocumentProcessor[LLMProofReaderConfig]):
             include_diffs: Whether to include diffs in metadata
             add_metadata_only: If True, only add metadata without modifying content
         """
+        super().__init__()
         self.model = model or DEFAULT_PROOF_READER_MODEL
         self.system_prompt = system_prompt or DEFAULT_PROOF_READER_SYSTEM_PROMPT
         self.prompt_template = prompt_template or DEFAULT_PROOF_READER_PROMPT_TEMPLATE
@@ -203,6 +209,7 @@ class LLMProofReader(DocumentProcessor[LLMProofReaderConfig]):
             )
 
         corrections: list[LineCorrection] = []
+        failed_lines: list[tuple[int, int]] = []
         if self.chunker_config:
             # Process with chunking
             chunker = self.chunker_config.get_provider()
@@ -221,15 +228,35 @@ class LLMProofReader(DocumentProcessor[LLMProofReaderConfig]):
                 return [c for c in found if start <= c.line_number <= end]
 
             spans = chunk_line_spans(doc.content, chunks)
-            results = await asyncio.gather(*(proof_read(s, e) for s, e in spans))
-            corrections = [c for result in results for c in result]
+            results = await asyncio.gather(
+                *(proof_read(s, e) for s, e in spans),
+                return_exceptions=True,
+            )
+            first_error: Exception | None = None
+            for (start, end), result in zip(spans, results):
+                if isinstance(result, BaseException):
+                    if not isinstance(result, Exception):
+                        raise result
+                    if first_error is None:
+                        first_error = result
+                    failed_lines.append((start, end))
+                    logger.warning(
+                        "Proof-reading failed for lines %d-%d: %s",
+                        start,
+                        end,
+                        result,
+                    )
+                else:
+                    corrections.extend(result)
+            if spans and len(failed_lines) == len(spans) and first_error is not None:
+                raise first_error
         else:
             # Process the entire document at once
             corrections = await find_corrections(add_line_numbers(doc.content))
 
         new_content, corrected_lines = apply_corrections(doc.content, corrections)
         metadata = doc.metadata.copy() if doc.metadata else {}
-        proof_reading = {
+        proof_reading: dict[str, Any] = {
             "model": self.model,
             "corrections_count": len(corrected_lines),
             "corrected_lines": sorted(corrected_lines),
@@ -238,6 +265,8 @@ class LLMProofReader(DocumentProcessor[LLMProofReaderConfig]):
                 {"line_number": c.line_number, "corrected": c.corrected} for c in corrections
             ],
         }
+        if failed_lines:
+            proof_reading["failed_lines"] = failed_lines
         if self.include_diffs:
             diff_metadata = generate_all_diffs(doc.content, new_content)
             proof_reading.update(diff_metadata)

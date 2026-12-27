@@ -1,5 +1,10 @@
 """Tests for chunk boundary markers in a document's content."""
 
+from datetime import UTC, datetime
+
+import pytest
+
+from docler.chunkers.llamaindex_chunker import LlamaIndexChunker
 from docler.chunkers.markdown_chunker import MarkdownChunker
 from docler.markdown import Document, TextChunk, split_markdown_by_chunks
 
@@ -52,3 +57,48 @@ async def test_chunk_boundary_escapes_html_comment_close():
     [(meta, text)] = split_markdown_by_chunks(marked.content)
     assert meta["header"] == "Flow A --> B"
     assert "text" in text
+
+
+async def test_markdown_chunk_with_boundaries_marks_all_sections_and_keeps_metadata():
+    created = datetime(2026, 1, 2, 3, 4, tzinfo=UTC)
+    modified = datetime(2026, 2, 3, 4, 5, tzinfo=UTC)
+    doc = Document(
+        content="# One\nbody 1\n# Two\nbody 2\n# Three\nbody 3",
+        author="Alice",
+        created=created,
+        modified=modified,
+    )
+    chunker = MarkdownChunker()
+    chunks = await chunker.split(doc)
+    marked = await chunker.chunk_with_boundaries(doc)
+    pieces = split_markdown_by_chunks(marked.content)
+    assert len(chunks) == 3  # noqa: PLR2004
+    assert [(meta["chunk_id"], text) for meta, text in pieces] == [
+        (0, "# One\nbody 1"),
+        (1, "# Two\nbody 2"),
+        (2, "# Three\nbody 3"),
+    ]
+    assert marked.author == "Alice"
+    assert marked.created == created
+    assert marked.modified == modified
+
+
+async def test_markdown_chunk_with_boundaries_marks_fallback_splits():
+    content = "\n".join(f"line {i:02d}" for i in range(1, 13))
+    doc = Document(content=content, source_path="x.md")
+    chunker = MarkdownChunker(max_chunk_size=32, chunk_overlap=0)
+    chunks = await chunker.split(doc)
+    marked = await chunker.chunk_with_boundaries(doc)
+    pieces = split_markdown_by_chunks(marked.content)
+    assert len(pieces) == len(chunks) > 1
+    assert "\n".join(text for _, text in pieces) == content
+
+
+async def test_llamaindex_chunk_with_boundaries_marks_all_sections():
+    pytest.importorskip("llama_index.core")
+    doc = Document(content="# One\nbody 1\n# Two\nbody 2\n# Three\nbody 3", author="Alice")
+    marked = await LlamaIndexChunker().chunk_with_boundaries(doc)
+    pieces = split_markdown_by_chunks(marked.content)
+    assert len(pieces) == 3  # noqa: PLR2004
+    assert [text for _, text in pieces] == ["# One\nbody 1", "# Two\nbody 2", "# Three\nbody 3"]
+    assert marked.author == "Alice"

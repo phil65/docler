@@ -2,6 +2,8 @@
 
 import asyncio
 import base64
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 import re
 from typing import Any
 
@@ -18,6 +20,8 @@ logger = get_logger(__name__)
 API_BASE = "https://www.datalab.to/api/v1"
 MAX_POLLS = 300
 POLL_INTERVAL = 2
+MAX_POLL_ERRORS = 5
+RETRYABLE_STATUS_CODES = frozenset({408, 429})
 
 
 def _normalize_markdown_images(content: str, image_replacements: dict[str, tuple[str, str]]) -> str:
@@ -56,6 +60,56 @@ def _normalize_markdown_images(content: str, image_replacements: dict[str, tuple
     return result
 
 
+def _with_detail(err: anyenv.ResponseError) -> anyenv.ResponseError:
+    """Attach Datalab's `detail` / `error` response message to a ResponseError."""
+    if err.response is None:
+        return err
+    detail: str | None = None
+    try:
+        body = err.response.json()
+    except anyenv.JsonLoadError:
+        body = None
+    if isinstance(body, dict):
+        raw = body.get("detail") or body.get("error")
+        if raw:
+            detail = str(raw)
+    if not detail and err.response.text:
+        detail = err.response.text.strip()[:500]
+    if not detail:
+        return err
+    return anyenv.ResponseError(f"{err}: {detail}", err.response)
+
+
+def _retry_after_seconds(err: anyenv.ResponseError) -> float | None:
+    """Parse a `Retry-After` response header into seconds, if present and valid."""
+    if err.response is None:
+        return None
+    raw = err.response.headers.get("retry-after")
+    if not raw:
+        return None
+    try:
+        return max(0.0, float(raw.strip()))
+    except ValueError:
+        pass
+    try:
+        when = parsedate_to_datetime(raw.strip())
+    except TypeError, ValueError:
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=UTC)
+    return max(0.0, (when - datetime.now(UTC)).total_seconds())
+
+
+def _retry_delay(err: anyenv.HttpError, consecutive_errors: int) -> float:
+    """Compute wait time before the next poll after a transient error."""
+    if isinstance(err, anyenv.ResponseError):
+        retry_after = _retry_after_seconds(err)
+        if retry_after is not None:
+            return retry_after
+    backoff = float(POLL_INTERVAL) * (2 ** (consecutive_errors - 1))
+    return min(backoff, max(float(POLL_INTERVAL) * 16, 30.0))
+
+
 async def get_response(
     form: dict[str, Any],
     files: dict[str, Any],
@@ -65,15 +119,52 @@ async def get_response(
     url = f"{API_BASE}/marker"
     # One connection for the submission and all polls.
     async with anyenv.http_session() as session:
-        response = await session.post(url, data=form, files=files, headers=headers)
+        try:
+            response = await session.post(url, data=form, files=files, headers=headers)
+        except anyenv.ResponseError as err:
+            raise _with_detail(err) from err
         json_data = response.json()
         if not json_data["success"]:
             msg = f"Failed to submit conversion: {json_data['error']}"
             raise ValueError(msg)
         check_url = json_data["request_check_url"]
+        consecutive_errors = 0
+        wait: float = POLL_INTERVAL
         for _ in range(MAX_POLLS):
-            await asyncio.sleep(POLL_INTERVAL)
-            result = await session.get_json(check_url, headers=headers, return_type=dict)
+            await asyncio.sleep(wait)
+            try:
+                result = await session.get_json(check_url, headers=headers, return_type=dict)
+            except anyenv.ResponseError as err:
+                retryable = (
+                    err.status_code in RETRYABLE_STATUS_CODES or 500 <= err.status_code < 600  # noqa: PLR2004
+                )
+                consecutive_errors += 1
+                if not retryable or consecutive_errors >= MAX_POLL_ERRORS:
+                    raise _with_detail(err) from err
+                wait = _retry_delay(err, consecutive_errors)
+                logger.warning(
+                    "DataLab poll failed with HTTP %d (%d/%d); retrying in %.2fs",
+                    err.status_code,
+                    consecutive_errors,
+                    MAX_POLL_ERRORS,
+                    wait,
+                )
+                continue
+            except anyenv.RequestError as err:
+                consecutive_errors += 1
+                if consecutive_errors >= MAX_POLL_ERRORS:
+                    raise
+                wait = _retry_delay(err, consecutive_errors)
+                logger.warning(
+                    "DataLab poll connection error (%d/%d): %s; retrying in %.2fs",
+                    consecutive_errors,
+                    MAX_POLL_ERRORS,
+                    err,
+                    wait,
+                )
+                continue
+            consecutive_errors = 0
+            wait = POLL_INTERVAL
             if result["status"] == "complete":
                 break
         else:

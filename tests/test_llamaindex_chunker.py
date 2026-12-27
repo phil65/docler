@@ -21,3 +21,13 @@ async def test_an_empty_document_is_no_error(chunker_type):
     pytest.importorskip("llama_index.core")
     chunks = await LlamaIndexChunker(chunker_type=chunker_type).split(Document(content=""))
     assert all(chunk.page_number is None for chunk in chunks)
+
+
+async def test_markdown_llamaindex_chunks_respect_chunk_size():
+    pytest.importorskip("llama_index.core")
+    text = "# Title\n\n" + "A sentence of seven words is here. " * 700
+    chunker = LlamaIndexChunker(chunker_type="markdown", chunk_size=300, chunk_overlap=20)
+    chunks = await chunker.split(Document(content=text))
+    assert len(chunks) > 5  # noqa: PLR2004
+    assert max(len(c.content) for c in chunks) < 2500  # noqa: PLR2004
+    assert all(isinstance(c.metadata.get("start_line"), int) for c in chunks)

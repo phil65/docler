@@ -1,20 +1,21 @@
 """Data models for document representation."""
 
+import base64
 import contextlib
 from datetime import datetime
 import mimetypes
 import os.path
 import re
 from typing import TYPE_CHECKING, Any, Literal
-from urllib.parse import unquote
+from urllib.parse import unquote, unquote_to_bytes
 
-from pydantic import Field
+from pydantic import Field, ValidationError
 from schemez import MimeType, Schema
 import upath
 
 from docler.log import get_logger
 from docler.markdown.image import Image
-from docler.markdown.utils import create_image_reference, image_link_names
+from docler.markdown.utils import IMAGE_LINK_PATTERN, create_image_reference, image_link_names
 
 
 if TYPE_CHECKING:
@@ -93,6 +94,38 @@ def _media_path(folder: upath.UPath, name: str) -> upath.UPath | None:
     return path if inside and MEDIA_SUFFIX.fullmatch(path.suffix) else None
 
 
+def _unique_image_id(alt: str, seen_ids: set[str]) -> str:
+    """Pick a unique image ID from alt text, falling back to `img-N` when empty."""
+    base = alt.strip()
+    if not base:
+        idx = 0
+        while f"img-{idx}" in seen_ids:
+            idx += 1
+        return f"img-{idx}"
+    if base not in seen_ids:
+        return base
+    idx = 2
+    while f"{base}-{idx}" in seen_ids:
+        idx += 1
+    return f"{base}-{idx}"
+
+
+def _parse_data_url(url: str) -> tuple[str, bytes] | None:
+    """Parse a `data:` URL into `(mime_type, raw_bytes)`, or None if malformed."""
+    header, sep, payload = url[5:].partition(",")
+    if not sep:
+        return None
+    parts = [part.strip() for part in header.split(";")]
+    mime_type = parts[0] or "text/plain"
+    is_base64 = any(part.lower() == "base64" for part in parts[1:])
+    if is_base64:
+        try:
+            return mime_type, base64.b64decode("".join(unquote(payload).split()), validate=True)
+        except ValueError:
+            return None
+    return mime_type, unquote_to_bytes(payload)
+
+
 class Document(Schema):
     """Represents a processed document with its content and metadata."""
 
@@ -161,53 +194,74 @@ class Document(Schema):
                 frontmatter = block
                 content = text[match.end() :].lstrip("\n")
 
-        # Find all image references: ![id](url)
-        image_pattern = re.compile(r"!\[([^\]]+)\]\(([^)]+)\)")
+        # Find all image references: ![alt](url)
         images: list[Image] = []
         image_ids_seen: set[str] = set()
+        targets_seen: set[str] = set()
 
-        def _parse_image_ref(match: re.Match[str]) -> None:
-            img_id = match.group(1)
-            names = image_link_names(match.group(2))
-            img_target = names[0]
-            if img_id in image_ids_seen or not img_target:
+        def _parse_data_image(alt: str, img_target: str) -> None:
+            key = f"data:{img_target}"
+            if key in targets_seen:
                 return
-            if img_target.startswith("data:"):
-                # Inline base64 image
-                mime_type = img_target.split(";")[0][5:]
-                b64_data = img_target.split(",", 1)[1]
-                image = Image(id=img_id, content=b64_data, mime_type=mime_type)
+            parsed = _parse_data_url(img_target)
+            if parsed is None:
+                return
+            mime_type, content_bytes = parsed
+            img_id = _unique_image_id(alt, image_ids_seen)
+            try:
+                image = Image(id=img_id, content=content_bytes, mime_type=mime_type)
+            except ValidationError:
+                return
+            images.append(image)
+            image_ids_seen.add(img_id)
+            targets_seen.add(key)
+
+        def _parse_local_image(alt: str, img_target: str, names: tuple[str, ...]) -> None:
+            # Local file path reference. Each spelling has to stay within the folder.
+            paths = [(name, _media_path(path.parent, name)) for name in names]
+            for name, img_path in paths:
+                if img_path is None or not img_path.is_file():
+                    continue
+                resolved = (
+                    upath.UPath.resolve(img_path)
+                    if img_path.protocol not in {"", "file", "local"}
+                    else img_path.resolve()
+                )
+                key = f"file:{resolved}"
+                if key in targets_seen:
+                    return
+                mime_type = None
+                with contextlib.suppress(Exception):
+                    mime_type, _ = mimetypes.guess_type(str(img_path))
+                content_bytes = img_path.read_bytes()
+                img_id = _unique_image_id(alt, image_ids_seen)
+                image = Image(
+                    id=img_id,
+                    content=content_bytes,
+                    mime_type=mime_type or "application/octet-stream",
+                    filename=name,
+                    metadata={"source_path": str(img_path)},
+                )
                 images.append(image)
                 image_ids_seen.add(img_id)
-            elif _URL_SCHEME_RE.match(img_target):
-                # Remote URL: leave the link as-is
+                targets_seen.add(key)
                 return
-            elif load_images:
-                # Local file path reference. Each spelling has to stay within the folder.
-                paths = [(name, _media_path(path.parent, name)) for name in names]
-                for name, img_path in paths:
-                    if img_path is None or not img_path.is_file():
-                        continue
-                    mime_type = None
-                    with contextlib.suppress(Exception):
-                        mime_type, _ = mimetypes.guess_type(str(img_path))
-                    content_bytes = img_path.read_bytes()
-                    image = Image(
-                        id=img_id,
-                        content=content_bytes,
-                        mime_type=mime_type or "application/octet-stream",
-                        filename=name,
-                        metadata={"source_path": str(img_path)},
-                    )
-                    images.append(image)
-                    image_ids_seen.add(img_id)
-                    return
-                if any(img_path is None for _, img_path in paths):
-                    msg = "Not loading %r: only media files in the document's folder are"
-                    logger.warning(msg, img_target)
+            if any(img_path is None for _, img_path in paths):
+                msg = "Not loading %r: only media files in the document's folder are"
+                logger.warning(msg, img_target)
 
-        for match in image_pattern.finditer(content):
-            _parse_image_ref(match)
+        for match in IMAGE_LINK_PATTERN.finditer(content):
+            alt = match.group(1)
+            names = image_link_names(match.group(2))
+            img_target = names[0]
+            if not img_target:
+                continue
+            if img_target.startswith("data:"):
+                _parse_data_image(alt, img_target)
+            elif _URL_SCHEME_RE.match(img_target):
+                continue
+            elif load_images:
+                _parse_local_image(alt, img_target, names)
 
         metadata = frontmatter.get("metadata")
         if not isinstance(metadata, dict):
@@ -337,19 +391,25 @@ class Document(Schema):
 
         if image_format == "inline_base64":
             # Replace image references with base64 data URLs
+            by_filename: dict[str, list[Image]] = {}
             for image in self.images:
                 if image.filename and image.content:
-                    data_url = image.to_base64_url()
-                    replacement = create_image_reference(image.id, data_url)
+                    by_filename.setdefault(image.filename, []).append(image)
 
-                    def _inline(match: re.Match[str], image=image, replacement=replacement) -> str:
-                        is_link = image.filename in image_link_names(match.group(1))
-                        return replacement if is_link else match.group()
+            if by_filename:
 
-                    # The filename itself can contain a ")".
-                    target = rf"<?(?:{re.escape(image.filename)})?[^)]*"
-                    pattern = rf"!\[{re.escape(image.id)}\]\(({target})\)"
-                    processed_content = re.sub(pattern, _inline, processed_content)
+                def _inline(match: re.Match[str]) -> str:
+                    alt = match.group(1)
+                    for name in image_link_names(match.group(2)):
+                        if candidates := by_filename.get(name):
+                            image = next(
+                                (img for img in candidates if img.id == alt),
+                                candidates[0],
+                            )
+                            return create_image_reference(alt, image.to_base64_url())
+                    return match.group(0)
+
+                processed_content = IMAGE_LINK_PATTERN.sub(_inline, processed_content)
 
         # Combine frontmatter and processed content
         return frontmatter_content + processed_content
