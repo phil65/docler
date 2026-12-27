@@ -280,8 +280,10 @@ def test_image_links_are_found_in_linear_time():
     """Each unclosed link only reads up to the next one: quadratic takes over a minute."""
     for part in ("![a](", '![a](x\n"', "![a](\n", "![a](x(y"):
         assert list(IMAGE_LINK_PATTERN.finditer(part * 50_000)) == []
-    for part in (" ", "(", "(x)", "\n", '"'):
+    for part in (" ", "(", "\n", '"'):
         assert list(IMAGE_LINK_PATTERN.finditer("![a](" + part * 50_000)) == []
+    [match] = IMAGE_LINK_PATTERN.finditer("![a](" + "(x)" * 50_000)
+    assert match[2] == "(x"
 
 
 async def test_from_file_base64_without_padding(tmp_path: Path):
