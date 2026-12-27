@@ -21,6 +21,21 @@ CHUNK_BOUNDARY_TYPE = "chunk_boundary"
 
 _LINK_TITLE = re.compile(r"""(.*\S)\s+(?:"[^"]*"|'[^']*')""")
 
+# Markdown image link `![alt](target)`: allows empty alt text, angle-bracketed
+# destinations, one level of balanced parentheses, an optional title, and a line break before
+# and after each of them. With an unbalanced parenthesis (`fig(1.png`) the target ends at the
+# first closing one. A target never contains the start of another image, a title no line break:
+# else an unclosed link takes the text after it.
+_CHAR = r"(?:[^()\n!]|!(?!\[))"
+_SPACE = r"[ \t\r]*+(?:\n[ \t\r]*+)?+"
+IMAGE_LINK_PATTERN = re.compile(
+    r"!\[([^\]]*)\]\("
+    r"((?:[ \t\r]*+\n)?+"
+    rf"(?:[ \t]*+<[^<>\n]+>|{_CHAR}*+(?:\({_CHAR}*+\){_CHAR}*+)*+|(?:\(|{_CHAR})*+)"
+    rf"{_SPACE}(?:(?:\"[^\"\n]*\"|'[^'\n]*'){_SPACE})?+)"
+    r"\)"
+)
+
 
 def create_image_reference(
     label: str,

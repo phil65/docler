@@ -68,7 +68,7 @@ async def test_split_sections_have_the_page_of_each_part():
     chunks = await MarkdownChunker(max_chunk_size=500, chunk_overlap=0).split(doc)
 
     assert {chunk.page_number for chunk in chunks} == {1, 2, 3, 4}
-    for chunk in chunks[1:]:  # the first one is only the page break before the heading
+    for chunk in chunks:
         first_word = next(w for w in chunk.content.split() if re.fullmatch(r"p\d", w))
         assert first_word == f"p{chunk.page_number}"
 

@@ -4,7 +4,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 import json
 import threading
+from typing import Any, Self
 
+import anyenv
 import pytest
 
 from docler.converters.datalab_provider import utils
@@ -119,3 +121,148 @@ def test_marker_image_bytes_match_filename_and_mime(
 async def test_office_upload_filename(server: _Server):
     await DataLabConverter(api_key="key").convert_content(b"office", DOCX_MIME_TYPE)
     assert b'filename="document.docx"' in server.upload
+
+
+class _ScriptedServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, responses: list[tuple[int, dict[str, Any], dict[str, str]]]) -> None:
+        super().__init__(("127.0.0.1", 0), _ScriptedHandler)
+        self.responses = list(responses)
+        self.methods: list[str] = []
+
+
+class _ScriptedHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    server: _ScriptedServer
+
+    def log_message(self, *args: object) -> None:
+        pass
+
+    def _reply(self) -> None:
+        self.rfile.read(int(self.headers.get("Content-Length", "0")))
+        self.server.methods.append(self.command)
+        status, payload, extra_headers = self.server.responses.pop(0)
+        body = json.dumps(payload).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        for k, v in extra_headers.items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self) -> None:
+        self._reply()
+
+    def do_POST(self) -> None:
+        self._reply()
+
+
+@pytest.mark.parametrize("transient_status", [408, 429, 500, 502, 529])
+async def test_get_response_retries_transient_poll_errors(
+    transient_status: int, monkeypatch: pytest.MonkeyPatch
+):
+    srv = _ScriptedServer([])
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+    srv.responses = [
+        (200, {"success": True, "request_check_url": f"{base}/check"}, {}),
+        (200, {"status": "processing"}, {}),
+        (transient_status, {"detail": "Temporary issue"}, {"Retry-After": "0"}),
+        (200, {"status": "complete", "success": True, "markdown": "the result"}, {}),
+    ]
+    threading.Thread(target=srv.serve_forever, args=(0.05,), daemon=True).start()
+    monkeypatch.setattr(utils, "API_BASE", base)
+    monkeypatch.setattr(utils, "POLL_INTERVAL", 0)
+    try:
+        result = await utils.get_response({"output_format": "markdown"}, {"file": b"%PDF"}, "k")
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    assert result["markdown"] == "the result"
+    assert srv.methods == ["POST", "GET", "GET", "GET"]
+
+
+async def test_get_response_includes_detail_on_auth_error(monkeypatch: pytest.MonkeyPatch):
+    srv = _ScriptedServer([(401, {"detail": "Invalid API key provided."}, {})])
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+    threading.Thread(target=srv.serve_forever, args=(0.05,), daemon=True).start()
+    monkeypatch.setattr(utils, "API_BASE", base)
+    monkeypatch.setattr(utils, "POLL_INTERVAL", 0)
+    try:
+        with pytest.raises(anyenv.ResponseError, match=r"Invalid API key provided\."):
+            await utils.get_response({"output_format": "markdown"}, {"file": b"%PDF"}, "bad")
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    assert srv.methods == ["POST"]
+
+
+async def test_get_response_fails_after_max_consecutive_poll_errors(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    srv = _ScriptedServer([])
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+    srv.responses = [
+        (200, {"success": True, "request_check_url": f"{base}/check"}, {}),
+        *[(503, {"detail": "Service overloaded"}, {}) for _ in range(3)],
+    ]
+    threading.Thread(target=srv.serve_forever, args=(0.05,), daemon=True).start()
+    monkeypatch.setattr(utils, "API_BASE", base)
+    monkeypatch.setattr(utils, "POLL_INTERVAL", 0)
+    monkeypatch.setattr(utils, "MAX_POLL_ERRORS", 3)
+    try:
+        with pytest.raises(anyenv.ResponseError, match="Service overloaded"):
+            await utils.get_response({"output_format": "markdown"}, {"file": b"%PDF"}, "k")
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    assert srv.methods == ["POST", "GET", "GET", "GET"]
+
+
+async def test_get_response_retries_connection_error(monkeypatch: pytest.MonkeyPatch):
+    polls = 0
+
+    class FakeSession:
+        async def __aenter__(self) -> Self:
+            return self
+
+        async def __aexit__(self, *args: object) -> None:
+            pass
+
+        async def post(self, *args: Any, **kwargs: Any) -> Any:
+            class _Resp:
+                def json(self) -> dict[str, Any]:
+                    return {"success": True, "request_check_url": "https://example.invalid/check"}
+
+            return _Resp()
+
+        async def get_json(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+            nonlocal polls
+            polls += 1
+            if polls == 1:
+                raise anyenv.RequestError("Connection reset")
+            return {"status": "complete", "success": True, "markdown": "recovered"}
+
+    monkeypatch.setattr(utils.anyenv, "http_session", FakeSession)
+    monkeypatch.setattr(utils, "POLL_INTERVAL", 0)
+    result = await utils.get_response({"output_format": "markdown"}, {"file": b"%PDF"}, "k")
+    assert result["markdown"] == "recovered"
+    assert polls == 2  # noqa: PLR2004
+
+
+def test_retry_delay_honors_retry_after_and_backoff(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(utils, "POLL_INTERVAL", 2)
+
+    class _FakeResp:
+        def __init__(self, headers: dict[str, str]) -> None:
+            self.status_code = 429
+            self.headers = headers
+
+    err_with_header = anyenv.ResponseError("HTTP Error 429", _FakeResp({"retry-after": "7.5"}))  # type: ignore[arg-type]
+    assert utils._retry_delay(err_with_header, 1) == 7.5  # noqa: PLR2004
+
+    err_no_header = anyenv.ResponseError("HTTP Error 503", _FakeResp({}))  # type: ignore[arg-type]
+    assert utils._retry_delay(err_no_header, 1) == 2.0  # noqa: PLR2004
+    assert utils._retry_delay(err_no_header, 2) == 4.0  # noqa: PLR2004
+    assert utils._retry_delay(err_no_header, 3) == 8.0  # noqa: PLR2004

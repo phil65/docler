@@ -16,7 +16,7 @@ if TYPE_CHECKING:
     from docler.chunkers.token_chunker import TokenAwareChunker
 
 
-DEFAULT_CHUNKER_MODEL = "openrouter:openai/o3-mini"
+DEFAULT_CHUNKER_MODEL = "google-gla:gemini-3.8-flash"
 
 DEFAULT_CHUNKER_SYSTEM_PROMPT = """
 You are an expert at dividing text into meaningful chunks

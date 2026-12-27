@@ -1,5 +1,6 @@
 """Tests for LLMProofReader with a fake LLM."""
 
+import asyncio
 import re
 import sys
 import types
@@ -104,3 +105,62 @@ async def test_chunker_of_the_config_is_used(llm_calls: list[str]):
     assert "ALPHA" in result.content
     assert "BETA" in result.content
     assert len(llm_calls) == 2  # noqa: PLR2004
+
+
+async def test_partial_chunk_failure_keeps_other_corrections_and_waits(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    requests: list[str] = []
+
+    class PartialFailTalk:
+        async def extract_multiple(self, text: str, **_: Any) -> list[LineCorrection]:
+            requests.append(text)
+            number = len(requests)
+            await asyncio.sleep(0.01)
+            if number == 2:  # noqa: PLR2004
+                raise RuntimeError("HTTP 429 of the LLM")
+            return [
+                LineCorrection(line_number=int(m[1]), corrected=m[2].upper())
+                for m in re.finditer(r"^\s*(\d+) \| (.*)$", text, re.MULTILINE)
+            ]
+
+    class FakeAgent:
+        def __class_getitem__(cls, _: Any) -> type[FakeAgent]:
+            return cls
+
+        def __init__(self, **_: Any) -> None:
+            self.talk = PartialFailTalk()
+
+    monkeypatch.setitem(sys.modules, "agentpool", types.SimpleNamespace(Agent=FakeAgent))
+    doc = Document(content="\n".join(f"# {i}\ntext {i}" for i in range(6)))
+    reader = LLMProofReader(chunker=MarkdownChunkerConfig(), include_diffs=False)
+    result = await reader.process(doc)
+
+    count_on_return = len(requests)
+    await asyncio.sleep(0.05)
+    assert len(requests) == count_on_return == 6  # noqa: PLR2004
+    assert result.metadata["proof_reading"]["corrections_count"] == 10  # noqa: PLR2004
+    assert result.metadata["proof_reading"]["failed_lines"] == [(3, 4)]
+    assert "TEXT 0" in result.content
+    assert "text 1" in result.content  # chunk 2 failed, left untouched
+    assert "TEXT 5" in result.content
+    assert "Proof-reading failed for lines 3-4" in caplog.text
+
+
+async def test_all_chunks_failing_raises(monkeypatch: pytest.MonkeyPatch):
+    class AlwaysFailTalk:
+        async def extract_multiple(self, text: str, **_: Any) -> list[LineCorrection]:
+            raise RuntimeError("upstream unavailable")
+
+    class FakeAgent:
+        def __class_getitem__(cls, _: Any) -> type[FakeAgent]:
+            return cls
+
+        def __init__(self, **_: Any) -> None:
+            self.talk = AlwaysFailTalk()
+
+    monkeypatch.setitem(sys.modules, "agentpool", types.SimpleNamespace(Agent=FakeAgent))
+    doc = Document(content="# A\nfoo\n# B\nbar")
+    reader = LLMProofReader(chunker=MarkdownChunkerConfig(), include_diffs=False)
+    with pytest.raises(RuntimeError, match="upstream unavailable"):
+        await reader.process(doc)
