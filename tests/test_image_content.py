@@ -9,7 +9,7 @@ import pytest
 
 from docler.chunkers.markdown_chunker import MarkdownChunker
 from docler.markdown import Document, Image
-from docler.markdown.utils import IMAGE_LINK_PATTERN
+from docler.markdown.utils import IMAGE_LINK_PATTERN, image_link_names
 
 
 if TYPE_CHECKING:
@@ -233,18 +233,55 @@ async def test_from_file_parentheses_and_title_on_next_line(tmp_path: Path, link
     assert doc.to_markdown(inline_images=True).endswith(") text")
 
 
-@pytest.mark.parametrize("separator", [" ", "\n"])
-async def test_from_file_unclosed_link_keeps_the_next_image(tmp_path: Path, separator: str):
-    (tmp_path / "b.png").write_bytes(PNG)
+@pytest.mark.parametrize(
+    "text",
+    [
+        "![broken](foo.png ![ok](b.png)",
+        "![broken](foo.png\n![ok](b.png)",
+        "(see ![broken](foo.png and ![ok](b.png))",
+        '![broken](foo.png\n"draft\n\nImportant.\n\n![ok](b.png)\n\n(height 5")',
+    ],
+)
+async def test_from_file_unclosed_link_keeps_what_follows(tmp_path: Path, text: str):
+    for name in ("foo.png", "b.png"):
+        (tmp_path / name).write_bytes(PNG)
     md_file = tmp_path / "document.md"
-    md_file.write_text(f"![broken](foo.png{separator}![ok](b.png)", encoding="utf-8")
+    md_file.write_text(text, encoding="utf-8")
     doc = await Document.from_file(md_file)
     assert [i.filename for i in doc.images] == ["b.png"]
+    before, after = text.split("![ok](b.png)")
+    inlined = doc.to_markdown(inline_images=True)
+    assert inlined.startswith(f"{before}![ok](data:")
+    assert inlined.endswith(f"){after}")
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "a.png",
+        "\na.png",
+        "a.png\n",
+        "<a.png>",
+        "\n<a.png>",
+        "<a.png>\n",
+        'a.png "A (nice) title"',
+        'a.png "title"\n',
+        'a.png\r\n"title"\r',
+        "<a.png>\n'title'",
+    ],
+)
+def test_image_link_with_line_breaks(target: str):
+    [match] = IMAGE_LINK_PATTERN.finditer(f"![x]({target}) (more)")
+    assert match[2] == target
+    assert image_link_names(target) == ("a.png",)
 
 
 def test_image_links_are_found_in_linear_time():
     """Each unclosed link only reads up to the next one: quadratic takes over a minute."""
-    assert list(IMAGE_LINK_PATTERN.finditer("![a](" * 50_000)) == []
+    for part in ("![a](", '![a](x\n"', "![a](\n", "![a](x(y"):
+        assert list(IMAGE_LINK_PATTERN.finditer(part * 50_000)) == []
+    for part in (" ", "(", "(x)", "\n", '"'):
+        assert list(IMAGE_LINK_PATTERN.finditer("![a](" + part * 50_000)) == []
 
 
 async def test_from_file_base64_without_padding(tmp_path: Path):
