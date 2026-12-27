@@ -91,7 +91,7 @@ def export_docling_document(
         filename = f"{image_id}.png"
         mk_link = create_image_reference(image_id, filename)
         mk_content = mk_content.replace("<!-- image -->", mk_link, 1)
-        content = pil_to_bytes(picture.image.pil_image)
+        content = pil_to_bytes(picture.image.pil_image, image_format="PNG")
         image = Image(id=image_id, content=content, mime_type="image/png", filename=filename)
         images.append(image)
 

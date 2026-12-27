@@ -1,6 +1,7 @@
 """DataLab API client: submit, then poll the check URL (against a local server)."""
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from io import BytesIO
 import json
 import threading
 
@@ -88,6 +89,31 @@ async def test_get_response_submits_and_polls_over_one_connection(server: _Serve
 def test_image_mime_type(name: str, mime: str):
     _, images = utils.process_response({"markdown": "", "images": {name: "SU1H"}})
     assert images[0].mime_type == mime
+
+
+@pytest.mark.parametrize(
+    ("name", "mode", "format_name", "suffix", "mime"),
+    [
+        ("figure.png", "RGBA", "PNG", "png", "image/png"),
+        ("photo.JPG", "RGB", "JPEG", "jpg", "image/jpeg"),
+        ("photo.JPG", "RGBA", "PNG", "png", "image/png"),
+    ],
+)
+def test_marker_image_bytes_match_filename_and_mime(
+    name: str, mode: str, format_name: str, suffix: str, mime: str
+):
+    pil = pytest.importorskip("PIL.Image")
+    content, images = utils.process_response({
+        "markdown": f"![original]({name})",
+        "images": {name: pil.new(mode, (2, 2))},
+    })
+
+    assert content == f"![img-0](img-0.{suffix})"
+    assert images[0].filename == f"img-0.{suffix}"
+    assert images[0].mime_type == mime
+    with pil.open(BytesIO(images[0].content)) as decoded:
+        assert decoded.format == format_name
+        assert decoded.mode == mode
 
 
 async def test_office_upload_filename(server: _Server):

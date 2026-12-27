@@ -1,5 +1,6 @@
 """Tests for Docling per-page markdown export and page numbering."""
 
+from io import BytesIO
 from types import SimpleNamespace
 from typing import Any
 
@@ -156,7 +157,7 @@ class _StubDoclingDocument:
 def test_export_blank_page_and_images_without_docling_core(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(
         "docler.converters.docling_provider.provider.pil_to_bytes",
-        lambda img: img.encode(),
+        lambda img, **_: img.encode(),
     )
     pictures = [
         SimpleNamespace(image=SimpleNamespace(pil_image="pic-0")),
@@ -185,6 +186,21 @@ def test_export_blank_page_and_images_without_docling_core(monkeypatch: pytest.M
     ]
     assert [img.id for img in result.images] == ["img-0", "img-2"]
     assert [img.content for img in result.images] == [b"pic-0", b"pic-2"]
+
+
+def test_export_docling_image_bytes_match_png_metadata():
+    pil = pytest.importorskip("PIL.Image")
+    image = pil.new("RGBA", (2, 2), (255, 0, 0, 128))
+    pictures = [SimpleNamespace(image=SimpleNamespace(pil_image=image))]
+    doc = _StubDoclingDocument({1: "Page one\n\n<!-- image -->"}, pictures=pictures)
+
+    result = export_docling_document(doc)  # type: ignore[arg-type]
+
+    assert result.images[0].filename == "img-0.png"
+    assert result.images[0].mime_type == "image/png"
+    with pil.open(BytesIO(result.images[0].content)) as decoded:
+        assert decoded.format == "PNG"
+        assert decoded.getpixel((0, 0)) == (255, 0, 0, 128)
 
 
 def test_export_non_contiguous_mapping_without_docling_core():
