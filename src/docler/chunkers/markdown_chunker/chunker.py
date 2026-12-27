@@ -123,7 +123,8 @@ class MarkdownChunker(TextChunker[MarkdownChunkerConfig]):
             next_start = max(start + 1, end - self.chunk_overlap)
             if deferred_span is not None:
                 a, b = deferred_span
-                next_start = max(next_start, min(a, b - self.max_chunk_size))
+                # Less overlap leaves room for the span, but no text may be skipped.
+                next_start = min(end, max(next_start, min(a, b - self.max_chunk_size)))
             if span := _containing_span(spans, span_starts, next_start):
                 sa, sb = span
                 next_start = sb if sb <= end or sa <= start else sa

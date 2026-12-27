@@ -1,5 +1,7 @@
 """Tests for the markdown chunker."""
 
+import random
+
 import pytest
 
 from docler.chunkers.markdown_chunker import MarkdownChunker
@@ -233,6 +235,24 @@ async def test_fallback_split_keeps_image_links_and_comments_intact():
         assert all(c.content.count("<!--") == c.content.count("-->") for c in pb_chunks), (
             f"comment split at offset {offset}"
         )
+
+
+@pytest.mark.parametrize("seed", range(40))
+async def test_every_word_is_in_a_chunk(seed: int):
+    """Links and comments longer than a chunk don't push the text before them out."""
+    rng = random.Random(seed)
+    parts: list[str] = []
+    for i in range(12):
+        parts.append(" ".join(f"w{i}x{j}" for j in range(rng.randint(5, 120))))
+        long = "x" * rng.choice([50, 300, 800, 2000, 9000])
+        kinds = [f"![chart](data:image/png;base64,{long})", f"<!-- {long} -->", ""]
+        parts.append(rng.choice(kinds) + rng.choice([" ", "\n", "\n\n"]))
+    content = f"# Title\n{' '.join(parts)}"
+    chunks = await MarkdownChunker(chunk_overlap=rng.choice([0, 50, 200])).split(
+        Document(content=content)
+    )
+    found = {word for chunk in chunks for word in chunk.content.split()}
+    assert [w for w in content.split() if w.startswith("w") and w not in found] == []
 
 
 async def test_leading_page_break_before_header_creates_no_empty_chunk():

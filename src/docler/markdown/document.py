@@ -119,8 +119,10 @@ def _parse_data_url(url: str) -> tuple[str, bytes] | None:
     mime_type = parts[0] or "text/plain"
     is_base64 = any(part.lower() == "base64" for part in parts[1:])
     if is_base64:
+        data = "".join(unquote(payload).split())
+        data += "=" * (-len(data) % 4)  # the padding is optional, as in browsers
         try:
-            return mime_type, base64.b64decode("".join(unquote(payload).split()), validate=True)
+            return mime_type, base64.b64decode(data, validate=True)
         except ValueError:
             return None
     return mime_type, unquote_to_bytes(payload)

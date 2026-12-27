@@ -208,6 +208,27 @@ async def test_from_file_repeated_empty_alt_and_parentheses(tmp_path: Path):
     assert doc.to_markdown(inline_images=True).startswith("![x](data:image/png;base64,")
 
 
+@pytest.mark.parametrize("link", ["![x](fig(1.png)", '![x](fig(1.png\n"A title")'])
+async def test_from_file_unbalanced_parenthesis_and_title_on_next_line(tmp_path: Path, link: str):
+    (tmp_path / "fig(1.png").write_bytes(PNG)
+    md_file = tmp_path / "document.md"
+    md_file.write_text(f"{link} text (more)", encoding="utf-8")
+    doc = await Document.from_file(md_file)
+    assert [i.filename for i in doc.images] == ["fig(1.png"]
+    [chunk] = await MarkdownChunker().split(doc)
+    assert chunk.images == doc.images
+    inlined = doc.to_markdown(inline_images=True)
+    assert inlined.startswith("![x](data:image/png;base64,")
+    assert inlined.endswith(" text (more)")
+
+
+async def test_from_file_base64_without_padding(tmp_path: Path):
+    md_file = tmp_path / "document.md"
+    md_file.write_text("![x](data:image/png;base64,YWI)", encoding="utf-8")
+    doc = await Document.from_file(md_file)
+    assert [i.content for i in doc.images] == [b"ab"]
+
+
 async def test_from_file_data_urls_percent_encoded_and_malformed(tmp_path: Path):
     svg_md = tmp_path / "svg.md"
     svg_md.write_text("![logo](data:image/svg+xml,%3Csvg/%3E)", encoding="utf-8")

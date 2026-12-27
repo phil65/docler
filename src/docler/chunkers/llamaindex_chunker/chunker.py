@@ -98,9 +98,18 @@ class LlamaIndexChunker(TextChunker[LlamaIndexChunkerConfig]):
         from llama_index.core.node_parser import TokenTextSplitter
         from llama_index.core.schema import TextNode
 
-        splitter = TokenTextSplitter(
+        class SectionSplitter(TokenTextSplitter):
+            """Limits the text only: long metadata must not make a section fail."""
+
+            def split_text_metadata_aware(self, text: str, metadata_str: str) -> list[str]:
+                return self.split_text(text)
+
+        # A chunk_size below the default overlap is valid for this type; the splitter
+        # raises for it, so use the ratio of the defaults then.
+        fits = self.chunk_overlap < self.chunk_size
+        splitter = SectionSplitter(
             chunk_size=self.chunk_size,
-            chunk_overlap=self.chunk_overlap,
+            chunk_overlap=self.chunk_overlap if fits else self.chunk_size // 5,
             include_metadata=self.include_metadata,
             include_prev_next_rel=self.include_prev_next_rel,
         )
