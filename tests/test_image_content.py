@@ -9,6 +9,7 @@ import pytest
 
 from docler.chunkers.markdown_chunker import MarkdownChunker
 from docler.markdown import Document, Image
+from docler.markdown.utils import IMAGE_LINK_PATTERN
 
 
 if TYPE_CHECKING:
@@ -220,6 +221,30 @@ async def test_from_file_unbalanced_parenthesis_and_title_on_next_line(tmp_path:
     inlined = doc.to_markdown(inline_images=True)
     assert inlined.startswith("![x](data:image/png;base64,")
     assert inlined.endswith(" text (more)")
+
+
+@pytest.mark.parametrize("link", ['![x](fig(1).png\n"A title")', '![x](fig(1).png\n"A title (1)")'])
+async def test_from_file_parentheses_and_title_on_next_line(tmp_path: Path, link: str):
+    (tmp_path / "fig(1).png").write_bytes(PNG)
+    md_file = tmp_path / "document.md"
+    md_file.write_text(f"{link} text", encoding="utf-8")
+    doc = await Document.from_file(md_file)
+    assert [i.filename for i in doc.images] == ["fig(1).png"]
+    assert doc.to_markdown(inline_images=True).endswith(") text")
+
+
+@pytest.mark.parametrize("separator", [" ", "\n"])
+async def test_from_file_unclosed_link_keeps_the_next_image(tmp_path: Path, separator: str):
+    (tmp_path / "b.png").write_bytes(PNG)
+    md_file = tmp_path / "document.md"
+    md_file.write_text(f"![broken](foo.png{separator}![ok](b.png)", encoding="utf-8")
+    doc = await Document.from_file(md_file)
+    assert [i.filename for i in doc.images] == ["b.png"]
+
+
+def test_image_links_are_found_in_linear_time():
+    """Each unclosed link only reads up to the next one: quadratic takes over a minute."""
+    assert list(IMAGE_LINK_PATTERN.finditer("![a](" * 50_000)) == []
 
 
 async def test_from_file_base64_without_padding(tmp_path: Path):
