@@ -1,0 +1,47 @@
+#:schema https://raw.githubusercontent.com/phil65/repodeck/main/schema/repodeck.schema.json
+schema_version = 1
+
+[[watch]]
+name = "docling-serve"
+type = "github-release"
+repo = "docling-project/docling-serve"
+prefix = "v"
+pin_regex = { file = "src/docler/converters/docling_remote_provider/provider.py", pattern = 'checked against docling-serve (v[0-9.]+),' }
+code = ["src/docler/converters/docling_remote_provider/", "tests/test_docling_remote.py"]
+
+[[watch]]
+name = "Azure AI Document Intelligence SDK"
+type = "pypi"
+package = "azure-ai-documentintelligence"
+pin_regex = { file = "uv.lock", pattern = 'name = "azure-ai-documentintelligence"\nversion = "([^"]+)"' }
+code = ["src/docler/converters/azure_provider/"]
+
+[[watch]]
+name = "LlamaParse SDK"
+type = "pypi"
+package = "llama-parse"
+pin_regex = { file = "uv.lock", pattern = 'name = "llama-parse"\nversion = "([^"]+)"' }
+code = ["src/docler/converters/llamaparse_provider/"]
+
+[[watch]]
+name = "Mistral SDK (OCR)"
+type = "pypi"
+package = "mistralai"
+pin_regex = { file = "uv.lock", pattern = 'name = "mistralai"\nversion = "([^"]+)"' }
+code = ["src/docler/converters/mistral_provider/"]
+
+[[watch]]
+name = "Datalab Marker API"
+type = "manual"
+url = "https://www.datalab.to/openapi.json"
+pin = "v1"
+cadence = "90d"
+code = ["src/docler/converters/datalab_provider/"]
+
+[[watch]]
+name = "Upstage Document Parse"
+type = "manual"
+url = "https://console.upstage.ai/api/document-digitization/document-parsing"
+pin = "v1"
+cadence = "90d"
+code = ["src/docler/converters/upstage_provider/"]
