@@ -20,7 +20,8 @@ def process_response(
     headers = {"Authorization": f"Bearer {api_key}"}
     # One client for all images: their downloads reuse the connection.
     with httpx2.Client(headers=headers, timeout=60.0) as client:
-        for page_num, page in enumerate(pages, start=1):
+        for index, page in enumerate(pages, start=1):
+            page_num = page.get("page") or index
             page_markdown = page.get("md")
             for img in page.get("images", []):
                 id_ = f"img-{len(images)}"
