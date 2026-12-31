@@ -87,6 +87,8 @@ class MarkerConverter(DocumentConverter[MarkerConfig]):
             llm_provider: Language model provider to use for OCR. Marker's default is Gemini.
         """
         super().__init__(languages=languages, page_range=page_range)
+        self.dpi = dpi
+        self.use_llm = use_llm
         self.config: dict[str, Any] = {
             "output_format": "markdown",
             "highres_image_dpi": dpi,

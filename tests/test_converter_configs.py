@@ -99,3 +99,27 @@ def test_converter_from_config():
     converter = LlamaParseConverter.from_config(config)
     assert isinstance(converter, LlamaParseConverter)
     assert converter.html_tables
+
+
+def test_converter_to_config_and_aggregated():
+    from docler import AggregatedConverter, ConverterRegistry, DoclingRemoteConverter
+
+    remote = DoclingRemoteConverter(
+        endpoint="http://docling:5001",
+        ocr_engine="rapid_ocr",
+        page_range="1-2",
+    )
+    remote_cfg = remote.to_config()
+    assert remote_cfg.type == "docling_remote"
+    assert str(remote_cfg.endpoint) == "http://docling:5001/"
+    assert remote_cfg.ocr_engine == "rapid_ocr"
+    assert remote_cfg.page_range == "1-2"
+
+    registry = ConverterRegistry()
+    registry.register(remote)
+    agg_cfg = AggregatedConverter(registry=registry, page_range="1-3").to_config()
+    assert agg_cfg.page_range == "1-3"
+    assert agg_cfg.converters == [remote_cfg]
+
+    cfg = LlamaParseConfig(api_key="key", html_tables=True)  # ty: ignore[invalid-argument-type]
+    assert LlamaParseConverter.from_config(cfg).to_config() == cfg

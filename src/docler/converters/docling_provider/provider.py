@@ -151,6 +151,9 @@ class DoclingConverter(DocumentConverter[DoclingConverterConfig]):
         )
 
         super().__init__(languages=languages, page_range=page_range)
+        self.image_scale = image_scale
+        self.ocr_engine = ocr_engine
+        self.generate_images = generate_images
         self.delim = delim
         self.strict_text = strict_text
         self.escaping_underscores = escaping_underscores

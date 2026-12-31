@@ -89,6 +89,7 @@ class AzureConverter(DocumentConverter[AzureConfig]):
 
         self.model = model
         self.features = list(additional_features) if additional_features else []
+        self.additional_features = set(additional_features) if additional_features else set()
 
         try:
             credential = AzureKeyCredential(self.api_key)

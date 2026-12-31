@@ -128,6 +128,16 @@ class DoclingRemoteConverter(DocumentConverter[DoclingRemoteConfig]):
         self.endpoint = (endpoint or os.getenv(ENV_ENDPOINT) or DEFAULT_API_ENDPOINT).rstrip("/")
         self.api_key = api_key or os.getenv(ENV_API_KEY)
         self.timeout = timeout
+        self.ocr_engine = ocr_engine
+        self.pdf_backend = pdf_backend
+        self.table_mode = table_mode
+        self.force_ocr = force_ocr
+        self.image_scale = image_scale
+        self.do_table_structure = do_table_structure
+        self.do_code_enrichment = do_code_enrichment
+        self.do_formula_enrichment = do_formula_enrichment
+        self.do_picture_classification = do_picture_classification
+        self.do_picture_description = do_picture_description
         # One multipart form field per option (lists repeat the field), as v1 expects.
         self.config: dict[str, Any] = {
             "from_formats": FROM_FORMATS,
