@@ -121,5 +121,17 @@ def test_converter_to_config_and_aggregated():
     assert agg_cfg.page_range == "1-3"
     assert agg_cfg.converters == [remote_cfg]
 
-    cfg = LlamaParseConfig(api_key="key", html_tables=True)  # ty: ignore[invalid-argument-type]
-    assert LlamaParseConverter.from_config(cfg).to_config() == cfg
+    cfg = LlamaParseConfig(api_key="key", html_tables=True, tier="agentic")  # ty: ignore[invalid-argument-type]
+    llama = LlamaParseConverter.from_config(cfg)
+    assert llama.to_config() == cfg
+
+    # Mutations after from_config() must be reflected by to_config().
+    llama.html_tables = False
+    llama.page_range = None
+    llama.tier = None
+    llama.languages = None
+    updated = llama.to_config()
+    assert updated.html_tables is False
+    assert updated.page_range is None
+    assert updated.tier is None
+    assert updated.languages == LlamaParseConfig().languages

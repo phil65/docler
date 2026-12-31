@@ -2,7 +2,8 @@
 
 from contextlib import AsyncExitStack
 import importlib.util
-from typing import TYPE_CHECKING, Any, ClassVar, Self, cast
+from types import UnionType
+from typing import TYPE_CHECKING, Any, ClassVar, Self, Union, cast, get_args, get_origin
 
 from pydantic import BaseModel
 
@@ -11,6 +12,15 @@ from docler.log import get_logger
 
 if TYPE_CHECKING:
     from docler_config.provider import ProviderConfig
+
+_MISSING = object()
+
+
+def _accepts_none(annotation: Any) -> bool:
+    if annotation is Any or annotation is type(None):
+        return True
+    origin = get_origin(annotation)
+    return origin in (Union, UnionType) and type(None) in get_args(annotation)
 
 
 class BaseProvider[TConfig: BaseModel]:
@@ -23,7 +33,6 @@ class BaseProvider[TConfig: BaseModel]:
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         self.logger = get_logger(__name__)
         self.exit_stack = AsyncExitStack()
-        self._config: TConfig | None = None
 
     async def __aenter__(self) -> Self:
         """Async context manager entry."""
@@ -52,19 +61,20 @@ class BaseProvider[TConfig: BaseModel]:
     @classmethod
     def from_config(cls, config: TConfig) -> BaseProvider[TConfig]:
         """Create an instance of the provider from a configuration object."""
-        instance = cast("BaseProvider[TConfig]", cast("ProviderConfig", config).get_provider())
-        instance._config = config
-        return instance
+        return cast("BaseProvider[TConfig]", cast("ProviderConfig", config).get_provider())
 
     def to_config(self) -> TConfig:
         """Extract configuration from the provider instance."""
-        if self._config is not None:
-            return self._config
-        values = {
-            name: value
-            for name in self.Config.model_fields
-            if name != "type" and (value := getattr(self, name, None)) is not None
-        }
+        values: dict[str, Any] = {}
+        for name, field in self.Config.model_fields.items():
+            if name == "type":
+                continue
+            value = getattr(self, name, _MISSING)
+            if value is _MISSING:
+                continue
+            if value is None and not _accepts_none(field.annotation):
+                continue
+            values[name] = value
         return cast("TConfig", self.Config(**values))
 
 
