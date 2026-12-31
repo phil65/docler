@@ -81,7 +81,7 @@ class MarkdownChunkerConfig(BaseChunkerConfig):
     type: Literal["markdown"] = Field(default="markdown", init=False)
     """Type discriminator for markdown chunker."""
 
-    min_chunk_size: int = Field(default=200, ge=1)
+    min_chunk_size: int = Field(default=1, ge=1)
     """Minimum characters per chunk."""
 
     max_chunk_size: int = Field(default=1500, ge=1)

@@ -262,5 +262,26 @@ async def test_leading_page_break_before_header_creates_no_empty_chunk():
     assert [c.page_number for c in chunks] == [1]
 
 
+async def test_min_chunk_size_merges_short_sections():
+    doc = Document(content="# A\na\n# B\n## B1\nb")
+    chunks = await MarkdownChunker(min_chunk_size=1000).split(doc)
+    assert len(chunks) == 1
+    assert chunks[0].metadata["header"] == "A"
+    assert chunks[0].metadata["start_line"] == 1
+    assert chunks[0].metadata["end_line"] == 5  # noqa: PLR2004
+    assert chunks[0].content == "A\n\na\n# B\n## B1\nb"
+
+
+async def test_min_chunk_size_does_not_merge_past_max_chunk_size():
+    doc = Document(content=f"# A\na\n# B\n{'x' * 80}")
+    chunks = await MarkdownChunker(min_chunk_size=50, max_chunk_size=60, chunk_overlap=10).split(
+        doc
+    )
+    assert len(chunks) >= 2  # noqa: PLR2004
+    assert chunks[0].content == "A\n\na"
+    assert chunks[0].metadata["start_line"] == 1
+    assert chunks[0].metadata["end_line"] == 2  # noqa: PLR2004
+
+
 if __name__ == "__main__":
     pytest.main(["-vv", __file__])
