@@ -3,7 +3,11 @@
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from docler.chunkers.ai_chunker.models import Chunk, Chunks
-from docler.chunkers.ai_chunker.utils import add_line_numbers, create_text_chunk
+from docler.chunkers.ai_chunker.utils import (
+    add_line_numbers,
+    create_text_chunk,
+    normalize_chunks,
+)
 from docler.chunkers.base import TextChunker
 from docler.common_types import DEFAULT_CHUNKER_MODEL
 from docler_config.chunker_configs import (
@@ -65,9 +69,9 @@ class AIChunker(TextChunker[AiChunkerConfig]):
     ) -> list[TextChunk]:
         """Split document into chunks using LLM analysis."""
         chunks = await self._get_chunks(doc.content)
+        normalized = normalize_chunks(chunks.chunks, len(doc.content.splitlines()))
         return [
-            create_text_chunk(doc, chunk, i, extra_metadata)
-            for i, chunk in enumerate(chunks.chunks)
+            create_text_chunk(doc, chunk, i, extra_metadata) for i, chunk in enumerate(normalized)
         ]
 
 
