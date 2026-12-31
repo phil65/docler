@@ -172,11 +172,11 @@ class DataLabConfig(BaseConverterConfig):
     api_key: SecretStr | None = None
     """DataLab API key. If None, will try env var DATALAB_API_KEY."""
 
-    force_ocr: bool = False
-    """Whether to force OCR on every page."""
+    mode: Literal["lite", "fast", "balanced", "accurate"] | None = None
+    """Processing mode: 'lite', 'fast', 'balanced', or 'accurate'."""
 
     use_llm: bool = False
-    """Whether to use LLM for enhanced accuracy."""
+    """Deprecated. Maps to mode='accurate' when mode is not set."""
 
     max_pages: int | None = Field(default=None, ge=1)
     """Maximum number of pages to process."""

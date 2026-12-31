@@ -1,6 +1,7 @@
 """Document converter using DataLab's API."""
 
-from typing import TYPE_CHECKING, ClassVar, Literal
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
+import warnings
 
 from docler.converters.base import ConverterResult, DocumentConverter
 from docler.converters.datalab_provider.utils import get_response, process_response
@@ -21,7 +22,7 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-Mode = Literal["marker", "table_rec", "ocr", "layout"]
+Mode = Literal["lite", "fast", "balanced", "accurate"]
 
 # See https://www.datalab.to/app/reference
 # https://www.datalab.to/openapi.json
@@ -57,7 +58,7 @@ class DataLabConverter(DocumentConverter[DataLabConfig]):
         *,
         page_range: PageRangeString | None = None,
         api_key: str | None = None,
-        force_ocr: bool = False,
+        mode: Mode | None = None,
         use_llm: bool = False,
         max_pages: int | None = None,
     ) -> None:
@@ -66,22 +67,24 @@ class DataLabConverter(DocumentConverter[DataLabConfig]):
         Args:
             page_range: Page range(s) to extract, like "1-5,7-10" (1-based)
             api_key: DataLab API key.
-            languages: Languages to use for OCR.
-            force_ocr: Whether to force OCR on every page.
-            use_llm: Whether to use LLM for enhanced accuracy.
+            languages: Languages to use (ignored by DataLab's /api/v1/convert endpoint).
+            mode: Processing mode: "lite", "fast", "balanced", or "accurate".
+            use_llm: Deprecated. Maps to ``mode="accurate"`` when ``mode`` is not set.
             max_pages: Process at most this many pages.
         """
         super().__init__(languages=languages, page_range=page_range)
         self.api_key = api_key or get_api_key("DATALAB_API_KEY")
-        self.force_ocr = force_ocr
+        if use_llm:
+            warnings.warn(
+                "`use_llm` is deprecated by Datalab's /api/v1/convert endpoint; "
+                "use `mode='accurate'` instead.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
         self.use_llm = use_llm
+        self.mode: Mode = mode if mode is not None else ("accurate" if use_llm else "balanced")
         self.max_pages = max_pages
         self.add_page_breaks = True
-
-    @property
-    def price_per_page(self) -> float:
-        """Price per page in USD."""
-        return 0.003 if self.use_llm else 0.0015
 
     async def _convert_async(self, data: BytesIO, mime_type: MimeType) -> ConverterResult:
         """Convert a file using DataLab's API.
@@ -96,18 +99,16 @@ class DataLabConverter(DocumentConverter[DataLabConfig]):
         Raises:
             ValueError: If conversion fails.
         """
-        form = {"output_format": "markdown", "paginate": self.add_page_breaks}
+        form: dict[str, Any] = {
+            "output_format": "markdown",
+            "paginate": self.add_page_breaks,
+            "mode": self.mode,
+        }
         file_content = data.read()
         # Use a generic filename since we don't have path info
         ext = guess_extension(mime_type) or f".{mime_type.split('/')[-1]}"
         filename = f"document{ext}"
         files = {"file": (filename, file_content, mime_type)}
-        if self.languages:
-            form["langs"] = ",".join(self.languages)
-        if self.force_ocr:
-            form["force_ocr"] = "true"
-        if self.use_llm:
-            form["use_llm"] = "true"
         if self.max_pages is not None:
             form["max_pages"] = str(self.max_pages)
         if self.page_range:
@@ -116,7 +117,19 @@ class DataLabConverter(DocumentConverter[DataLabConfig]):
             form["page_range"] = rng
         result = await get_response(form, files, self.api_key)
         md_content, images = process_response(result)
-        return ConverterResult(content=md_content.strip(), images=images)
+        metadata: dict[str, Any] = {}
+        cost_breakdown = result.get("cost_breakdown")
+        if isinstance(cost_breakdown, dict):
+            metadata["cost_breakdown"] = cost_breakdown
+            final_cost_cents = cost_breakdown.get("final_cost_cents")
+            if isinstance(final_cost_cents, (int, float)) and not isinstance(
+                final_cost_cents, bool
+            ):
+                metadata["conversion_cost_usd"] = final_cost_cents / 100
+        page_count = result.get("page_count")
+        if isinstance(page_count, int) and not isinstance(page_count, bool):
+            metadata["pages_processed"] = page_count
+        return ConverterResult(content=md_content.strip(), images=images, metadata=metadata)
 
 
 if __name__ == "__main__":

@@ -29,7 +29,13 @@ class _Server(ThreadingHTTPServer):
         self.connections = 0
         self.polls = 0
         self.upload = b""
+        self.post_paths: list[str] = []
         self.api_keys: list[str | None] = []
+        self.result_payload: dict[str, Any] = {
+            "status": "complete",
+            "success": True,
+            "markdown": "# Hi",
+        }
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -52,6 +58,7 @@ class _Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_POST(self) -> None:
+        self.server.post_paths.append(self.path)
         self.server.upload = self.rfile.read(int(self.headers.get("Content-Length", "0")))
         self.server.api_keys.append(self.headers.get("X-Api-Key"))
         base = f"http://127.0.0.1:{self.server.server_address[1]}"
@@ -63,7 +70,7 @@ class _Handler(BaseHTTPRequestHandler):
         if self.server.polls < 3:  # noqa: PLR2004
             self._json({"status": "processing"})
         else:
-            self._json({"status": "complete", "success": True, "markdown": "# Hi"})
+            self._json(self.server.result_payload)
 
 
 @pytest.fixture
@@ -121,6 +128,48 @@ def test_marker_image_bytes_match_filename_and_mime(
 async def test_office_upload_filename(server: _Server):
     await DataLabConverter(api_key="key").convert_content(b"office", DOCX_MIME_TYPE)
     assert b'filename="document.docx"' in server.upload
+
+
+async def test_convert_uses_convert_endpoint_and_sends_mode(server: _Server):
+    converter = DataLabConverter(api_key="key", languages=["en", "de"], mode="fast")
+    await converter.convert_content(b"office", DOCX_MIME_TYPE)
+    assert server.post_paths == ["/convert"]
+    assert b'name="mode"\r\n\r\nfast' in server.upload
+    assert b'name="langs"' not in server.upload
+    assert b'name="force_ocr"' not in server.upload
+    assert b'name="use_llm"' not in server.upload
+
+
+def test_use_llm_deprecated_maps_to_accurate_mode():
+    with pytest.warns(DeprecationWarning, match="use_llm"):
+        converter = DataLabConverter(api_key="key", use_llm=True)
+    assert converter.mode == "accurate"
+    assert converter.price_per_page is None
+
+
+def test_force_ocr_removed():
+    with pytest.raises(TypeError):
+        DataLabConverter(api_key="key", force_ocr=True)  # type: ignore[call-arg]  # ty: ignore[unknown-argument]
+
+
+async def test_convert_uses_cost_breakdown_from_response(server: _Server):
+    breakdown = {"list_cost_cents": 1.5, "final_cost_cents": 1.25}
+    server.result_payload = {
+        "status": "complete",
+        "success": True,
+        "markdown": "# Costed",
+        "page_count": 3,
+        "cost_breakdown": breakdown,
+    }
+    doc = await DataLabConverter(api_key="key").convert_content(b"office", DOCX_MIME_TYPE)
+    assert doc.metadata["conversion_cost_usd"] == pytest.approx(0.0125)
+    assert doc.metadata["cost_breakdown"] == breakdown
+    assert doc.metadata["pages_processed"] == 3  # noqa: PLR2004
+
+
+async def test_convert_without_cost_breakdown_omits_conversion_cost(server: _Server):
+    doc = await DataLabConverter(api_key="key").convert_content(b"office", DOCX_MIME_TYPE)
+    assert "conversion_cost_usd" not in doc.metadata
 
 
 class _ScriptedServer(ThreadingHTTPServer):

@@ -116,7 +116,7 @@ async def get_response(
     api_key: str,
 ) -> dict[str, Any]:
     headers = {"X-Api-Key": api_key}
-    url = f"{API_BASE}/marker"
+    url = f"{API_BASE}/convert"
     # One connection for the submission and all polls.
     async with anyenv.http_session() as session:
         try:
