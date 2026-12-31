@@ -45,7 +45,7 @@ dependencies = [
   "pydantic",
   "pydantic-settings>=2.8.1",
   # "pymupdf>=1.26.1",  # Temporarily disabled in favor of pypdf
-  "pypdf",
+  "pypdf[crypto]",
   # Only add below (Copier)
   "pyyaml",
   "schemez>=0.0.1",
