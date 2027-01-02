@@ -99,3 +99,39 @@ def test_converter_from_config():
     converter = LlamaParseConverter.from_config(config)
     assert isinstance(converter, LlamaParseConverter)
     assert converter.html_tables
+
+
+def test_converter_to_config_and_aggregated():
+    from docler import AggregatedConverter, ConverterRegistry, DoclingRemoteConverter
+
+    remote = DoclingRemoteConverter(
+        endpoint="http://docling:5001",
+        ocr_engine="rapid_ocr",
+        page_range="1-2",
+    )
+    remote_cfg = remote.to_config()
+    assert remote_cfg.type == "docling_remote"
+    assert str(remote_cfg.endpoint) == "http://docling:5001/"
+    assert remote_cfg.ocr_engine == "rapid_ocr"
+    assert remote_cfg.page_range == "1-2"
+
+    registry = ConverterRegistry()
+    registry.register(remote)
+    agg_cfg = AggregatedConverter(registry=registry, page_range="1-3").to_config()
+    assert agg_cfg.page_range == "1-3"
+    assert agg_cfg.converters == [remote_cfg]
+
+    cfg = LlamaParseConfig(api_key="key", html_tables=True, tier="agentic")  # ty: ignore[invalid-argument-type]
+    llama = LlamaParseConverter.from_config(cfg)
+    assert llama.to_config() == cfg
+
+    # Mutations after from_config() must be reflected by to_config().
+    llama.html_tables = False
+    llama.page_range = None
+    llama.tier = None
+    llama.languages = None
+    updated = llama.to_config()
+    assert updated.html_tables is False
+    assert updated.page_range is None
+    assert updated.tier is None
+    assert updated.languages == LlamaParseConfig().languages
