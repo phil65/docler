@@ -67,3 +67,22 @@ def test_svg_mime_type(clients: list[httpx2.Client]):
     result = [{"job_id": "j1", "pages": [{"images": [{"name": "chart.svg"}]}]}]
     _, images = utils.process_response(result, "key", "https://api.cloud.eu.llamaindex.ai")
     assert images[0].mime_type == "image/svg+xml"
+
+
+def test_page_breaks_use_response_page_numbers(clients: list[httpx2.Client]):
+    result = [
+        {
+            "job_id": "j1",
+            "pages": [
+                {"page": 5, "md": "five"},
+                {"page": 6, "md": "six"},
+                {"page": 9, "md": "nine"},
+            ],
+        }
+    ]
+    parts, _ = utils.process_response(result, "key", "https://api.cloud.eu.llamaindex.ai")
+    assert [p for p in parts if "next_page" in p] == [
+        utils.create_page_break(next_page=5),
+        utils.create_page_break(next_page=6),
+        utils.create_page_break(next_page=9),
+    ]
