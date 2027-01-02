@@ -20,3 +20,9 @@ def test_datalab_config_with_max_pages_builds_its_converter(monkeypatch: pytest.
     monkeypatch.setenv("DATALAB_API_KEY", "test")
     converter = DataLabConfig(max_pages=MAX_PAGES).get_provider()
     assert converter.max_pages == MAX_PAGES  # ty: ignore[unresolved-attribute]
+
+
+def test_datalab_config_with_mode_builds_its_converter(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("DATALAB_API_KEY", "test")
+    converter = DataLabConfig(mode="fast").get_provider()
+    assert converter.mode == "fast"  # ty: ignore[missing-attribute]
