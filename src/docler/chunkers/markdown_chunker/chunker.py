@@ -60,6 +60,29 @@ def _find_break(
     return limit
 
 
+def _merge_short_sections(
+    sections: list[tuple[str, str, int, int]],
+    lines: list[str],
+    min_chunk_size: int,
+    max_chunk_size: int,
+) -> list[tuple[str, str, int, int]]:
+    """Merge short sections into the following section using original lines."""
+    merged: list[tuple[str, str, int, int]] = []
+    for header, content, level, first_line in sections:
+        if not header and not _has_text(content):
+            continue
+        if merged:
+            prev_header, prev_content, prev_level, prev_first = merged[-1]
+            if len(_join(prev_header, prev_content)) < min_chunk_size:
+                end_line = first_line + (content.count("\n") + 1 if content else 0)
+                combined_content = "\n".join(lines[prev_first:end_line])
+                if len(_join(prev_header, combined_content)) <= max_chunk_size:
+                    merged[-1] = (prev_header, combined_content, prev_level, prev_first)
+                    continue
+        merged.append((header, content, level, first_line))
+    return merged
+
+
 class MarkdownChunker(TextChunker[MarkdownChunkerConfig]):
     """Header-based markdown chunker with fallback to size-based chunks."""
 
@@ -69,7 +92,7 @@ class MarkdownChunker(TextChunker[MarkdownChunkerConfig]):
     def __init__(
         self,
         *,
-        min_chunk_size: int = 200,
+        min_chunk_size: int = 1,
         max_chunk_size: int = 1500,
         chunk_overlap: int = 50,
     ) -> None:
@@ -143,6 +166,13 @@ class MarkdownChunker(TextChunker[MarkdownChunkerConfig]):
         header_sections = list(split_by_headers(doc.content))
         if not header_sections:
             return chunks
+        if self.min_chunk_size > 1:
+            header_sections = _merge_short_sections(
+                header_sections,
+                doc.content.splitlines(),
+                self.min_chunk_size,
+                self.max_chunk_size,
+            )
 
         # Process header sections
         pages = get_line_pages(doc.content)
