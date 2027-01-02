@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 # import fitz  # PyMuPDF
 from pypdf import PdfReader, PdfWriter
+from pypdf.errors import DependencyError
 
 from docler.log import get_logger
 from docler.models import PageDimensions, PageMetadata
@@ -174,10 +175,13 @@ def prepare_pdf(data: bytes, password: str | None) -> bytes:
         The decrypted PDF, or the unchanged data if it isn't encrypted or can't be parsed
 
     Raises:
+        DependencyError: If pypdf lacks the cryptography package needed for AES-encrypted PDFs
         ValueError: If the PDF is encrypted and the password is missing or incorrect
     """
     try:
         is_encrypted = PdfReader(io.BytesIO(data)).is_encrypted
+    except DependencyError:
+        raise
     except Exception:  # noqa: BLE001
         return data
     if not is_encrypted:

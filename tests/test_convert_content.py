@@ -4,6 +4,7 @@ import io
 from typing import TYPE_CHECKING, ClassVar
 
 from pypdf import PdfReader, PdfWriter
+from pypdf.errors import DependencyError
 import pytest
 
 from docler.converters.base import ConverterResult, DocumentConverter
@@ -92,3 +93,18 @@ async def test_unparsable_pdf_goes_to_converter():
     converter = RecordingConverter()
     await converter.convert_content(b"not a pdf", "application/pdf")
     assert converter.received == [b"not a pdf"]
+
+
+@pytest.mark.parametrize("password", ["secret", "wrong", None])
+async def test_aes_pdf_without_crypto_raises_instead_of_sending_encrypted(
+    monkeypatch: pytest.MonkeyPatch, password: str | None
+):
+    def raise_dependency_error(_stream: io.BytesIO) -> PdfReader:
+        msg = "cryptography>=3.1 is required for AES algorithm"
+        raise DependencyError(msg)
+
+    monkeypatch.setattr("docler.pdf_utils.PdfReader", raise_dependency_error)
+    converter = RecordingConverter()
+    with pytest.raises(DependencyError):
+        await converter.convert_content(b"encrypted pdf", "application/pdf", pdf_password=password)
+    assert not converter.received
